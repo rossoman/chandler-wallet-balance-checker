@@ -1,0 +1,173 @@
+#!/usr/bin/env bash
+#
+# Деплой Wallet Checker на сервер.
+#
+#   bin/deploy              выложить текущий закоммиченный HEAD
+#   bin/deploy --skip-tests  то же без локальных тестов
+#   bin/deploy rollback     откатиться на предыдущий релиз
+#   bin/deploy releases     показать релизы на сервере
+#
+# Схема на сервере (как у Deployer):
+#   $BASE/releases/<дата>_<коммит>/   код релиза
+#   $BASE/shared/.env, storage/, rr  общие для всех релизов
+#   $BASE/current -> releases/…      активный релиз (переключается атомарно)
+#
+# На сервер уходит ровно то, что закоммичено (git archive), без локального мусора.
+
+set -euo pipefail
+
+HOST="${DEPLOY_HOST:?Укажите сервер: DEPLOY_HOST=example.com bin/deploy}"
+PORT="${DEPLOY_PORT:-22}"
+SSH_USER="${DEPLOY_SSH_USER:-root}"
+APP_USER="${DEPLOY_APP_USER:-deploy}"
+BASE="${DEPLOY_PATH:-/var/www/wallet-checker}"
+SERVICE="${DEPLOY_SERVICE:-crypto-octane}"
+HEALTH_URL="${DEPLOY_HEALTH_URL:-http://127.0.0.1:8881}"
+KEEP_RELEASES="${DEPLOY_KEEP:-5}"
+PUBLIC_URL="${DEPLOY_PUBLIC_URL:-https://example.com}"
+GO_SERVICE="${DEPLOY_GO_SERVICE:-crypto-go}"
+GO_HEALTH_URL="${DEPLOY_GO_HEALTH_URL:-http://127.0.0.1:8096}"
+
+SSH=(ssh -p "$PORT" -o BatchMode=yes -o ConnectTimeout=15 "$SSH_USER@$HOST")
+
+say()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
+ok()   { printf '\033[1;32m✓\033[0m %s\n' "$*"; }
+die()  { printf '\033[1;31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
+
+remote() { "${SSH[@]}" "bash -s" -- "$@"; }
+
+cmd_releases() {
+    remote "$BASE" <<'EOF'
+cd "$1/releases" && cur=$(readlink -f "$1/current")
+for r in $(ls -1 | sort); do [ "$1/releases/$r" = "$cur" ] && echo "* $r  (текущий)" || echo "  $r"; done
+EOF
+}
+
+cmd_rollback() {
+    say "Откат на предыдущий релиз"
+    remote "$BASE" "$APP_USER" "$SERVICE" "$HEALTH_URL" <<'EOF'
+set -euo pipefail
+BASE=$1; APP_USER=$2; SERVICE=$3; HEALTH=$4
+cur=$(basename "$(readlink -f "$BASE/current")")
+prev=$(ls -1 "$BASE/releases" | sort | grep -B1 -x "$cur" | head -1)
+[ -n "$prev" ] && [ "$prev" != "$cur" ] || { echo "Нет предыдущего релиза"; exit 1; }
+sudo -u "$APP_USER" ln -sfn "releases/$prev" "$BASE/current.tmp"
+sudo -u "$APP_USER" mv -Tf "$BASE/current.tmp" "$BASE/current"
+systemctl restart "$SERVICE"
+for i in $(seq 1 30); do curl -fs -o /dev/null "$HEALTH/up" && break; sleep 1; done
+curl -fsS -o /dev/null "$HEALTH/up"
+echo "Текущий релиз: $prev (было: $cur)"
+EOF
+    ok "Откат выполнен"
+}
+
+cmd_deploy() {
+    local skip_tests=${1:-}
+
+    cd "$(git rev-parse --show-toplevel)"
+    [ -z "$(git status --porcelain)" ] || die "Есть незакоммиченные изменения — сначала закоммить (на сервер уходит только HEAD)."
+
+    local sha release
+    sha=$(git rev-parse --short HEAD)
+    release="$(date +%Y%m%d-%H%M%S)_${sha}"
+
+    if [ "$skip_tests" != "--skip-tests" ]; then
+        say "Тесты"
+        php artisan test >/dev/null 2>&1 || die "Тесты упали — деплой отменён (php artisan test)."
+        (cd go && go vet ./... && go test ./... >/dev/null) || die "Go-тесты упали — деплой отменён (cd go && go test ./...)."
+        ok "Тесты прошли"
+    fi
+
+    say "Собираю Go API (linux/amd64)"
+    (cd go && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/checker ./cmd/checker) \
+        || die "Go не собрался"
+
+    say "Выкладываю $(git log -1 --format='%h %s') → $release"
+    git archive --format=tar HEAD | "${SSH[@]}" \
+        "sudo -u $APP_USER mkdir -p $BASE/releases/$release && sudo -u $APP_USER tar -x -C $BASE/releases/$release"
+
+    remote "$BASE" "$APP_USER" "$SERVICE" "$HEALTH_URL" "$release" "$KEEP_RELEASES" <<'EOF'
+set -euo pipefail
+BASE=$1; APP_USER=$2; SERVICE=$3; HEALTH=$4; RELEASE=$5; KEEP=$6
+DIR="$BASE/releases/$RELEASE"
+as_app() { sudo -u "$APP_USER" -i bash -lc "cd '$DIR' && $*"; }
+
+# Общие файлы
+sudo -u "$APP_USER" bash -c "
+  cd '$DIR'
+  rm -rf storage && ln -s ../../shared/storage storage
+  ln -sfn ../../shared/.env .env
+  ln -sfn ../../shared/rr rr
+  touch .rr.yaml
+"
+
+echo "→ composer install"
+as_app "composer install --no-dev --optimize-autoloader --no-interaction --no-progress -q"
+echo "→ миграции и кэши"
+as_app "php artisan migrate --force --no-interaction"
+as_app "php artisan optimize >/dev/null && php artisan filament:optimize >/dev/null"
+
+PREV=$(readlink -f "$BASE/current" || true)
+
+echo "→ переключение current и перезапуск $SERVICE"
+sudo -u "$APP_USER" ln -sfn "releases/$RELEASE" "$BASE/current.tmp"
+sudo -u "$APP_USER" mv -Tf "$BASE/current.tmp" "$BASE/current"
+systemctl restart "$SERVICE"
+
+healthy=0
+for i in $(seq 1 30); do
+  if curl -fs -o /dev/null "$HEALTH/up" && \
+     curl -fs "$HEALTH/api/v1/check/34xp4vRoCGJym3xR7yCVPFHoCNxv4Twseo" | grep -q '"valid":true'; then
+    healthy=1; break
+  fi
+  sleep 1
+done
+
+if [ "$healthy" != 1 ]; then
+  echo "✗ Проверка здоровья не прошла — откатываюсь на $(basename "${PREV:-нет}")"
+  if [ -n "$PREV" ] && [ -d "$PREV" ]; then
+    sudo -u "$APP_USER" ln -sfn "releases/$(basename "$PREV")" "$BASE/current.tmp"
+    sudo -u "$APP_USER" mv -Tf "$BASE/current.tmp" "$BASE/current"
+    systemctl restart "$SERVICE"
+  fi
+  journalctl -u "$SERVICE" -n 20 --no-pager || true
+  exit 1
+fi
+
+# Чистим старые релизы
+cd "$BASE/releases"
+ls -1 | sort | head -n -"$KEEP" | while read -r old; do
+  [ "$BASE/releases/$old" = "$(readlink -f "$BASE/current")" ] || rm -rf "$old"
+done
+echo "Релизов на сервере: $(ls -1 | wc -l)"
+EOF
+
+    say "Go API → $GO_SERVICE"
+    scp -q -P "$PORT" -o BatchMode=yes go/bin/checker "$SSH_USER@$HOST:$BASE/shared/go/checker.new"
+    remote "$BASE" "$APP_USER" "$GO_SERVICE" "$GO_HEALTH_URL" <<'EOF'
+set -euo pipefail
+BASE=$1; APP_USER=$2; SVC=$3; HEALTH=$4
+cd "$BASE/shared/go"
+chown "$APP_USER:$APP_USER" checker.new && chmod +x checker.new
+[ -f checker ] && cp -f checker checker.prev
+mv -f checker.new checker
+systemctl restart "$SVC"
+for i in $(seq 1 20); do
+  curl -fs "$HEALTH/api/v1/check/34xp4vRoCGJym3xR7yCVPFHoCNxv4Twseo" | grep -q '"valid":true' && { echo "→ Go API отвечает"; exit 0; }
+  sleep 0.5
+done
+echo "✗ Go API не поднялся — возвращаю предыдущий бинарник"
+[ -f checker.prev ] && mv -f checker.prev checker && systemctl restart "$SVC"
+journalctl -u "$SVC" -n 20 --no-pager || true
+exit 1
+EOF
+
+    ok "Задеплоено: $release → $PUBLIC_URL"
+}
+
+case "${1:-}" in
+    rollback) cmd_rollback ;;
+    releases) cmd_releases ;;
+    ""|--skip-tests) cmd_deploy "${1:-}" ;;
+    *) die "Неизвестная команда: $1 (deploy | rollback | releases)" ;;
+esac
