@@ -6,6 +6,8 @@
 
 [English](README.md) · **Русский**
 
+[![Release](https://img.shields.io/github/v/release/rossoman/chandler-wallet-balance-checker?style=flat-square)](https://github.com/rossoman/chandler-wallet-balance-checker/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/rossoman/chandler-wallet-balance-checker/total?style=flat-square)](https://github.com/rossoman/chandler-wallet-balance-checker/releases)
 [![License: MIT](https://img.shields.io/github/license/rossoman/chandler-wallet-balance-checker?style=flat-square)](LICENSE)
 [![Stars](https://img.shields.io/github/stars/rossoman/chandler-wallet-balance-checker?style=flat-square)](https://github.com/rossoman/chandler-wallet-balance-checker/stargazers)
 <br>
@@ -14,6 +16,7 @@
 ![Filament](https://img.shields.io/badge/Filament-5-FDAE4B?style=flat-square)
 ![Networks](https://img.shields.io/badge/Bitcoin%20%7C%20Ethereum-lightgrey?style=flat-square)
 
+[**⬇️ Скачать**](https://github.com/rossoman/chandler-wallet-balance-checker/releases/latest) ·
 [**🚀 Быстрый старт**](#start) ·
 [**🔌 API**](#api) ·
 [**❓ Вопросы**](#faq) ·
@@ -76,7 +79,7 @@ cp .env.example .env && php artisan key:generate
 php artisan migrate
 php artisan db:seed                      # создаёт админа
 
-(cd go && go build -o bin/checker ./cmd/checker)
+(cd go && go build -o bin/checker ./cmd/checker)   # или возьмите готовый бинарник из Releases
 
 # загрузить пример базы из репозитория (несколько известных богатых адресов)
 php artisan wallets:import database/sample-wallets.tsv
