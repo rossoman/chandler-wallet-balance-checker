@@ -20,14 +20,14 @@ import (
 func runBuild(args []string) int {
 	fs := flag.NewFlagSet("build", flag.ExitOnError)
 	network := fs.String("network", "bitcoin", "bitcoin | ethereum")
-	in := fs.String("in", "", "дамп: адрес<TAB>баланс (TSV или .gz)")
-	asOf := fs.String("as-of", "", "на какую дату балансы (ISO 8601); по умолчанию — дата изменения файла")
-	envPath := fs.String("env", defaultEnv, "Laravel .env — от него считается каталог данных по умолчанию")
-	data := fs.String("data", "", "каталог индексов (по умолчанию storage/app/data рядом с .env)")
+	in := fs.String("in", "", "dump file: address<TAB>balance (TSV, optionally .gz)")
+	asOf := fs.String("as-of", "", "date the balances are as of (ISO 8601); defaults to the dump file's modification time")
+	envPath := fs.String("env", defaultEnv, "Laravel .env — the default index directory is resolved relative to it")
+	data := fs.String("data", "", "index directory (defaults to storage/app/data next to .env)")
 	fs.Parse(args)
 
 	if *in == "" || (*network != "bitcoin" && *network != "ethereum") {
-		fmt.Fprintln(os.Stderr, "использование: checker build -network bitcoin|ethereum -in дамп.tsv[.gz] [-as-of ISO] [-data каталог]")
+		fmt.Fprintln(os.Stderr, "usage: checker build -network bitcoin|ethereum -in dump.tsv[.gz] [-as-of ISO] [-data dir]")
 		return 2
 	}
 	dir := *data
@@ -60,7 +60,7 @@ func runBuild(args []string) int {
 	// Если памяти на сервере не хватит, ядро должно убить сборку, а не MySQL или API.
 	// Повышать себе oom_score_adj можно без прав root (Linux).
 	os.WriteFile("/proc/self/oom_score_adj", []byte("800"), 0)
-	fmt.Printf("Собираю индекс %s из %s…\n", *network, *in)
+	fmt.Printf("Building the %s index from %s…\n", *network, *in)
 	started := time.Now()
 	idx := filepath.Join(dir, *network+".idx")
 
@@ -70,14 +70,14 @@ func runBuild(args []string) int {
 		prev := expectedFrom(dir, *network)
 		ix, err := walletindex.BuildBTC(*in, &asOfStr, prev)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "ошибка:", err)
+			fmt.Fprintln(os.Stderr, "error:", err)
 			return 1
 		}
 		s := ix.Stats
-		fmt.Printf("  строк с балансом: %d, адресов: %d, не-адресов (d-/s-/m-): %d, повторов: %d, сумма: %d сат (+%d у не-адресов), %.2f ГБ, %s\n",
+		fmt.Printf("  balance lines: %d, addresses: %d, non-addresses (d-/s-/m-): %d, duplicates: %d, total: %d sat (+%d in non-addresses), %.2f GB, %s\n",
 			s.Lines, s.Rows, s.Skipped, s.Dups, s.Checksum, s.SkippedSum, float64(s.Bytes)/(1<<30), s.Took.Round(time.Millisecond))
 		if err := ix.Save(idx); err != nil {
-			fmt.Fprintln(os.Stderr, "сохранение:", err)
+			fmt.Fprintln(os.Stderr, "save:", err)
 			return 1
 		}
 		summary = map[string]any{"rows": s.Rows, "lines": s.Lines, "skipped": s.Skipped, "duplicates": s.Dups, "sum": fmt.Sprint(s.Checksum)}
@@ -85,14 +85,14 @@ func runBuild(args []string) int {
 		prev := expectedFrom(dir, *network)
 		ix, err := walletindex.BuildETH(*in, &asOfStr, prev)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "ошибка:", err)
+			fmt.Fprintln(os.Stderr, "error:", err)
 			return 1
 		}
 		s := ix.Stats
-		fmt.Printf("  строк с балансом: %d, адресов: %d, битых строк: %d, повторов: %d, сумма: %s wei, %.2f ГБ, %s\n",
+		fmt.Printf("  balance lines: %d, addresses: %d, malformed lines: %d, duplicates: %d, total: %s wei, %.2f GB, %s\n",
 			s.Lines, s.Rows, s.Bad, s.Dups, s.SumWei, float64(s.Bytes)/(1<<30), s.Took.Round(time.Millisecond))
 		if err := ix.Save(idx); err != nil {
-			fmt.Fprintln(os.Stderr, "сохранение:", err)
+			fmt.Fprintln(os.Stderr, "save:", err)
 			return 1
 		}
 		summary = map[string]any{"rows": s.Rows, "lines": s.Lines, "skipped": s.Bad, "duplicates": s.Dups, "sum": s.SumWei}
@@ -104,13 +104,13 @@ func runBuild(args []string) int {
 	summary["imported_at"] = time.Now().UTC().Format(time.RFC3339)
 	js, _ := json.MarshalIndent(summary, "", "    ")
 	if err := os.WriteFile(filepath.Join(dir, *network+".json"), js, 0o644); err != nil {
-		fmt.Fprintln(os.Stderr, "сводка:", err)
+		fmt.Fprintln(os.Stderr, "summary:", err)
 		return 1
 	}
 
 	var m runtime.MemStats
 	runtime.ReadMemStats(&m)
-	fmt.Printf("Готово за %s: %s (пик памяти процесса ~%.1f ГБ). Сервер подхватит индекс сам.\n",
+	fmt.Printf("Done in %s: %s (peak process memory ~%.1f GB). The server will pick up the new index on its own.\n",
 		time.Since(started).Round(time.Second), idx, float64(m.Sys)/(1<<30))
 	return 0
 }

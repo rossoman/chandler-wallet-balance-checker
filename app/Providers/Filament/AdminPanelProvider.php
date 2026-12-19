@@ -2,6 +2,8 @@
 
 namespace App\Providers\Filament;
 
+use App\Http\Middleware\SetLocale;
+use Filament\Actions\Action;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
@@ -44,12 +46,22 @@ class AdminPanelProvider extends PanelProvider
                 EncryptCookies::class,
                 AddQueuedCookiesToResponse::class,
                 StartSession::class,
+                SetLocale::class, // язык интерфейса: ?lang=en|ru → cookie → Accept-Language
                 AuthenticateSession::class,
                 ShareErrorsFromSession::class,
                 PreventRequestForgery::class,
                 SubstituteBindings::class,
                 DisableBladeIconComponents::class,
                 DispatchServingFilamentEvent::class,
+            ])
+            // Тот же язык и в запросах Livewire (/livewire/update), иначе таблицы и модалки перерисуются на языке по умолчанию.
+            ->persistentMiddleware([SetLocale::class])
+            ->userMenuItems([
+                // Относительная ссылка: остаёмся на той же странице, SetLocale запоминает выбор в cookie.
+                Action::make('lang_en')->label(fn () => __('admin.language.en'))->icon('heroicon-o-language')
+                    ->url('?lang=en')->visible(fn () => app()->getLocale() !== 'en'),
+                Action::make('lang_ru')->label(fn () => __('admin.language.ru'))->icon('heroicon-o-language')
+                    ->url('?lang=ru')->visible(fn () => app()->getLocale() !== 'ru'),
             ])
             ->authMiddleware([
                 Authenticate::class,

@@ -14,6 +14,19 @@ class EnsureApiKey
 {
     public function handle(Request $request, Closure $next)
     {
+        // The machine API always answers in English, whatever APP_LOCALE is
+        // (the default is put back afterwards: setLocale() overwrites config('app.locale')).
+        $default = (string) config('app.locale');
+        app()->setLocale('en');
+        try {
+            return $this->check($request, $next);
+        } finally {
+            app()->setLocale($default);
+        }
+    }
+
+    private function check(Request $request, Closure $next)
+    {
         $plain = trim((string) $request->header('X-API-Key'));
         if ($plain === '' && preg_match('/^Bearer\s+(\S+)$/i', (string) $request->header('Authorization'), $m)) {
             $plain = $m[1];

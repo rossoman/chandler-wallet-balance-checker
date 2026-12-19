@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -19,6 +20,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/go-sql-driver/mysql"
 
 	"walletchecker/internal/btcaddr"
 	"walletchecker/internal/ethaddr"
@@ -43,21 +46,22 @@ type notifier struct {
 	api    string // https://api.telegram.org/bot<токен>
 	client *http.Client
 	wake   chan struct{}
-	msk    *time.Location
+	loc    *time.Location // CHECKER_DISPLAY_TZ: в этом поясе показываем время в сообщениях; nil — UTC
 }
 
 // newNotifier — nil, если токен не задан: тогда уведомления просто выключены.
-func newNotifier(s *server, root, apiBase, token string) *notifier {
+func newNotifier(s *server, root, apiBase, token, tz string) *notifier {
 	if token == "" {
 		return nil
 	}
-	msk, err := time.LoadLocation("Europe/Moscow")
+	loc, err := time.LoadLocation(orDefault(tz, "UTC"))
 	if err != nil {
-		msk = time.FixedZone("MSK", 3*3600)
+		log.Printf("telegram: unknown time zone %q in CHECKER_DISPLAY_TZ, using UTC", tz)
+		loc = time.UTC
 	}
 	n := &notifier{
 		s: s, root: root, api: strings.TrimRight(apiBase, "/") + "/bot" + token,
-		client: &http.Client{Timeout: 2 * time.Minute}, wake: make(chan struct{}, 1), msk: msk,
+		client: &http.Client{Timeout: 2 * time.Minute}, wake: make(chan struct{}, 1), loc: loc,
 	}
 	go n.loop()
 	return n
@@ -131,6 +135,7 @@ func cutRunes(s string, n int) string {
 type tgChat struct {
 	id, chatID int64
 	notify     string
+	locale     string // "en" | "ru"
 }
 
 func (n *notifier) jobs() {
@@ -173,17 +178,17 @@ func (n *notifier) jobs() {
 			}
 			var code int
 			if txt != "-" && txt != "" {
-				text := n.jobText(j, true)
+				text := n.jobText(j, true, c.locale)
 				if utf8.RuneCountInString(text) <= tgCaptionMax {
 					code, err = n.sendDocument(c.chatID, txt, resultName(j.filename), text)
 				} else { // подпись к файлу — до 1024 символов: длинный итог отдельным сообщением
 					code, err = n.send("sendMessage", map[string]any{"chat_id": c.chatID, "text": cutRunes(text, tgTextMax), "disable_web_page_preview": true})
 					if err == nil {
-						code, err = n.sendDocument(c.chatID, txt, resultName(j.filename), "Адреса с балансом")
+						code, err = n.sendDocument(c.chatID, txt, resultName(j.filename), tgText(c.locale).docCaption)
 					}
 				}
 			} else {
-				code, err = n.send("sendMessage", map[string]any{"chat_id": c.chatID, "text": cutRunes(n.jobText(j, false), tgTextMax), "disable_web_page_preview": true})
+				code, err = n.send("sendMessage", map[string]any{"chat_id": c.chatID, "text": cutRunes(n.jobText(j, false, c.locale), tgTextMax), "disable_web_page_preview": true})
 			}
 			n.handleSendError(c, code, err)
 		}
@@ -201,7 +206,7 @@ func (n *notifier) foundTxt(j tgJob) string {
 	size, err := foundToTxt(filepath.Join(dir, "found.csv.gz"), out)
 	if err != nil || size > tgMaxDocument {
 		if err != nil {
-			log.Printf("telegram: задание %d: %v", j.id, err)
+			log.Printf("telegram: job %d: %v", j.id, err)
 		}
 		os.Remove(out)
 		return "-"
@@ -277,15 +282,21 @@ func (n *notifier) loadTopGroups(j *tgJob) {
 }
 
 func (n *notifier) chats(keyID int64) []tgChat {
-	rows, err := n.s.db.Query("SELECT id, chat_id, notify FROM telegram_chats WHERE api_key_id=? ORDER BY id", keyID)
+	rows, err := n.s.db.Query("SELECT id, chat_id, notify, locale FROM telegram_chats WHERE api_key_id=? ORDER BY id", keyID)
+	var noCol *mysql.MySQLError
+	if errors.As(err, &noCol) && noCol.Number == 1054 { // Unknown column: миграция с locale ещё не прошла — все чаты считаем английскими
+		rows, err = n.s.db.Query("SELECT id, chat_id, notify, 'en' FROM telegram_chats WHERE api_key_id=? ORDER BY id", keyID)
+	}
 	if err != nil {
+		log.Printf("telegram: %v", err)
 		return nil
 	}
 	defer rows.Close()
 	var out []tgChat
 	for rows.Next() {
 		var c tgChat
-		if rows.Scan(&c.id, &c.chatID, &c.notify) == nil {
+		if rows.Scan(&c.id, &c.chatID, &c.notify, &c.locale) == nil {
+			c.locale = tgLocale(c.locale)
 			out = append(out, c)
 		}
 	}
@@ -297,7 +308,7 @@ func (n *notifier) handleSendError(c tgChat, code int, err error) {
 	if err == nil {
 		return
 	}
-	log.Printf("telegram: чат %d: %v", c.chatID, err)
+	log.Printf("telegram: chat %d: %v", c.chatID, err)
 	if code == http.StatusForbidden || (code == http.StatusBadRequest && strings.Contains(err.Error(), "chat not found")) {
 		n.s.db.Exec("DELETE FROM telegram_chats WHERE id=?", c.id)
 	}
@@ -305,23 +316,25 @@ func (n *notifier) handleSendError(c tgChat, code int, err error) {
 
 func (n *notifier) cabinetURL() string { return strings.TrimRight(n.s.cfg.appURL, "/") + "/cabinet" }
 
-func (n *notifier) jobText(j tgJob, attached bool) string {
+func (n *notifier) jobText(j tgJob, attached bool, locale string) string {
+	t := tgText(locale)
+	num := func(v int64) string { return groupDigits(v, t.thousands) }
 	var b strings.Builder
 	if j.status != "done" {
-		fmt.Fprintf(&b, "Проверка «%s» (№%d) прервалась", j.filename, j.id)
+		fmt.Fprintf(&b, t.failed, j.filename, j.id)
 		if j.errS != "" {
-			b.WriteString(": " + j.errS)
+			b.WriteString(": " + jobErrorText(j.errS, locale))
 		}
-		fmt.Fprintf(&b, "\nОтправьте список ещё раз. Кабинет: %s", n.cabinetURL())
+		fmt.Fprintf(&b, t.resend, n.cabinetURL())
 		return b.String()
 	}
-	fmt.Fprintf(&b, "Проверка «%s» (№%d) готова\n", j.filename, j.id)
-	fmt.Fprintf(&b, "Строк: %s · адресов: %s\n", groupDigits(j.lines), groupDigits(j.valid))
+	fmt.Fprintf(&b, t.done, j.filename, j.id)
+	fmt.Fprintf(&b, t.counts, num(j.lines), num(j.valid))
 	if j.found == 0 {
-		b.WriteString("Адресов с балансом не нашлось.")
+		b.WriteString(t.nothing)
 		return b.String()
 	}
-	fmt.Fprintf(&b, "С балансом: %s\n", groupDigits(j.found))
+	fmt.Fprintf(&b, t.found, num(j.found))
 	if j.sat > 0 {
 		fmt.Fprintf(&b, "BTC: %s\n", trimZeros(btcaddr.SatoshiToBTC(j.sat)))
 	}
@@ -329,9 +342,9 @@ func (n *notifier) jobText(j tgJob, attached bool) string {
 		fmt.Fprintf(&b, "ETH: %s\n", trimZeros(w.ETH()))
 	}
 	if len(j.topGroups) > 0 {
-		fmt.Fprintf(&b, "Групп с находками: %s\n", groupDigits(int64(j.groupsFound)))
+		fmt.Fprintf(&b, t.groups, num(int64(j.groupsFound)))
 		for _, g := range j.topGroups {
-			b.WriteString("• " + cutRunes(groupLabel(g.ext, g.comment), tgLabelMax) + ": " + groupDigits(g.found))
+			b.WriteString("• " + cutRunes(groupLabel(g.ext, g.comment), tgLabelMax) + ": " + num(g.found))
 			var sums []string
 			if g.sat > 0 {
 				sums = append(sums, trimZeros(btcaddr.SatoshiToBTC(g.sat))+" BTC")
@@ -345,15 +358,27 @@ func (n *notifier) jobText(j tgJob, attached bool) string {
 			b.WriteByte('\n')
 		}
 		if j.groupsFound > len(j.topGroups) {
-			fmt.Fprintf(&b, "…и ещё %s\n", groupDigits(int64(j.groupsFound-len(j.topGroups))))
+			fmt.Fprintf(&b, t.more, num(int64(j.groupsFound-len(j.topGroups))))
 		}
 	}
 	if attached {
-		b.WriteString("Адреса — в файле.")
+		b.WriteString(t.attached)
 	} else {
-		fmt.Fprintf(&b, "Список адресов — в кабинете: %s", n.cabinetURL())
+		fmt.Fprintf(&b, t.inCabinet, n.cabinetURL())
 	}
 	return b.String()
+}
+
+// expiryText — «доступ заканчивается»: дата в поясе CHECKER_DISPLAY_TZ с его обозначением.
+func (n *notifier) expiryText(name string, exp, now time.Time, locale string) string {
+	t := tgText(locale)
+	loc := n.loc
+	if loc == nil {
+		loc = time.UTC
+	}
+	local := exp.In(loc)
+	when := local.Format(t.timeLayout) + " " + zoneLabel(local, locale)
+	return fmt.Sprintf(t.expiry, name, when, t.days(int(math.Ceil(exp.Sub(now).Hours()/24))), n.cabinetURL())
 }
 
 // expiry — напоминание за 3 дня до конца доступа (после продления — снова, к новой дате).
@@ -389,9 +414,9 @@ func (n *notifier) expiry() {
 		if c, _ := res.RowsAffected(); c != 1 {
 			continue
 		}
-		text := fmt.Sprintf("Доступ «%s» заканчивается %s — осталось %s. Чтобы продлить, свяжитесь с нами.\nКабинет: %s",
-			k.name, k.exp.In(n.msk).Format("02.01.2006 15:04"), daysRU(int(math.Ceil(time.Until(k.exp).Hours()/24))), n.cabinetURL())
+		now := time.Now()
 		for _, c := range n.chats(k.id) {
+			text := n.expiryText(k.name, k.exp, now, c.locale)
 			code, err := n.send("sendMessage", map[string]any{"chat_id": c.chatID, "text": text, "disable_web_page_preview": true})
 			n.handleSendError(c, code, err)
 		}
@@ -481,6 +506,125 @@ func (n *notifier) do(method string, body func() (io.Reader, string, error)) (in
 	return code, lastErr
 }
 
+// ---------- тексты: en | ru (telegram_chats.locale) ----------
+
+type tgTexts struct {
+	failed, resend        string // задание прервалось
+	done, counts, nothing string
+	found, groups, more   string
+	attached, inCabinet   string
+	docCaption            string
+	expiry                string // имя доступа, дата, «N дней», ссылка
+	timeLayout            string
+	thousands             byte
+	days                  func(int) string
+}
+
+var tgTextsEN = tgTexts{
+	failed:     "Check \"%s\" (#%d) failed",
+	resend:     "\nPlease submit the list again. Dashboard: %s",
+	done:       "Check \"%s\" (#%d) is complete\n",
+	counts:     "Lines: %s · addresses: %s\n",
+	nothing:    "No addresses with a balance were found.",
+	found:      "With a balance: %s\n",
+	groups:     "Groups with matches: %s\n",
+	more:       "…and %s more\n",
+	attached:   "The addresses are in the attached file.",
+	inCabinet:  "The address list is in your dashboard: %s",
+	docCaption: "Addresses with a balance",
+	expiry:     "Access \"%s\" expires on %s — %s left. To renew it, get in touch with us.\nDashboard: %s",
+	timeLayout: "Jan 2, 2006 15:04",
+	thousands:  ',',
+	days:       daysEN,
+}
+
+var tgTextsRU = tgTexts{
+	failed:     "Проверка «%s» (№%d) прервалась",
+	resend:     "\nОтправьте список ещё раз. Кабинет: %s",
+	done:       "Проверка «%s» (№%d) готова\n",
+	counts:     "Строк: %s · адресов: %s\n",
+	nothing:    "Адресов с балансом не нашлось.",
+	found:      "С балансом: %s\n",
+	groups:     "Групп с находками: %s\n",
+	more:       "…и ещё %s\n",
+	attached:   "Адреса — в файле.",
+	inCabinet:  "Список адресов — в кабинете: %s",
+	docCaption: "Адреса с балансом",
+	expiry:     "Доступ «%s» заканчивается %s — осталось %s. Чтобы продлить, свяжитесь с нами.\nКабинет: %s",
+	timeLayout: "02.01.2006 15:04",
+	thousands:  ' ',
+	days:       daysRU,
+}
+
+// tgLocale: всё, кроме "ru", — английский.
+func tgLocale(l string) string {
+	if strings.EqualFold(strings.TrimSpace(l), "ru") {
+		return "ru"
+	}
+	return "en"
+}
+
+func tgText(locale string) *tgTexts {
+	if tgLocale(locale) == "ru" {
+		return &tgTextsRU
+	}
+	return &tgTextsEN
+}
+
+// Причины из check_jobs.error, которые пишет сам Go: в базе они на английском (в старых заданиях —
+// на русском), в сообщении — на языке чата. prefix — у причины есть хвост с подробностями.
+var jobErrors = []struct {
+	en, ru string
+	prefix bool
+}{
+	{"The file upload was interrupted.", "загрузка файла прервалась", false},
+	{"The list upload did not complete.", "загрузка списка прервалась", false},
+	{"The list upload was interrupted.", "приём списка прервался", false},
+	{"The list is larger than the allowed size.", "список больше допустимого размера", false},
+	{"The input file is missing: ", "нет входного файла: ", true},
+	{"The file could not be read (corrupted gzip?): ", "не удалось прочитать файл (gzip повреждён?): ", true},
+}
+
+func jobErrorText(e, locale string) string {
+	ru := tgLocale(locale) == "ru"
+	for _, m := range jobErrors {
+		from, to := m.ru, m.en
+		if ru {
+			from, to = m.en, m.ru
+		}
+		if e == from {
+			return to
+		}
+		if m.prefix && strings.HasPrefix(e, from) {
+			return to + e[len(from):]
+		}
+	}
+	return e
+}
+
+// zoneLabel: обозначение пояса рядом со временем — «UTC», «MSK», «UTC+5:30»; по-русски Москва — «МСК».
+func zoneLabel(t time.Time, locale string) string {
+	name, off := t.Zone()
+	if tgLocale(locale) == "ru" && t.Location().String() == "Europe/Moscow" {
+		return "МСК"
+	}
+	if off == 0 {
+		return "UTC"
+	}
+	if name != "" && name[0] != '+' && name[0] != '-' {
+		return name
+	}
+	sign := "+"
+	if off < 0 {
+		sign, off = "−", -off
+	}
+	label := "UTC" + sign + strconv.Itoa(off/3600)
+	if m := off % 3600 / 60; m != 0 {
+		label += fmt.Sprintf(":%02d", m)
+	}
+	return label
+}
+
 // ---------- форматирование ----------
 
 // groupLabel: «office (hash)», «office», «hash» или пусто.
@@ -507,15 +651,15 @@ func resultName(filename string) string {
 	return base + "-with-balance.txt"
 }
 
-// groupDigits: 1024000 → «1 024 000».
-func groupDigits(v int64) string {
+// groupDigits: 1024000 → «1 024 000» (sep ' ') или «1,024,000» (sep ',').
+func groupDigits(v int64, sep byte) string {
 	s := strconv.FormatInt(v, 10)
 	neg := strings.HasPrefix(s, "-")
 	s = strings.TrimPrefix(s, "-")
 	var b strings.Builder
 	for i, c := range s {
 		if i > 0 && (len(s)-i)%3 == 0 {
-			b.WriteByte(' ')
+			b.WriteByte(sep)
 		}
 		b.WriteRune(c)
 	}
@@ -532,6 +676,14 @@ func trimZeros(s string) string {
 	}
 	s = strings.TrimRight(s, "0")
 	return strings.TrimSuffix(s, ".")
+}
+
+func daysEN(n int) string {
+	n = max(n, 1)
+	if n == 1 {
+		return "1 day"
+	}
+	return strconv.Itoa(n) + " days"
 }
 
 func daysRU(n int) string {

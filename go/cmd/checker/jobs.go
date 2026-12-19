@@ -87,7 +87,7 @@ func (jr *jobRunner) enqueue(id int64) {
 	case jr.queue <- id:
 	default:
 		jr.running.Delete(id)
-		log.Printf("задание %d: очередь переполнена", id)
+		log.Printf("job %d: queue is full", id)
 	}
 }
 
@@ -95,7 +95,7 @@ func (jr *jobRunner) enqueue(id int64) {
 func (jr *jobRunner) recover() {
 	rows, err := jr.s.db.Query("SELECT id FROM check_jobs WHERE status IN ('uploading','processing') ORDER BY id")
 	if err != nil {
-		log.Printf("задания: %v", err)
+		log.Printf("jobs: %v", err)
 		return
 	}
 	defer rows.Close()
@@ -110,7 +110,7 @@ func (jr *jobRunner) recover() {
 func (jr *jobRunner) worker() {
 	for id := range jr.queue {
 		if err := jr.run(id); err != nil {
-			log.Printf("задание %d: %v", id, err)
+			log.Printf("job %d: %v", id, err)
 			jr.s.db.Exec("UPDATE check_jobs SET status='failed', error=?, finished_at=UTC_TIMESTAMP(), updated_at=UTC_TIMESTAMP() WHERE id=?",
 				truncate(err.Error(), 250), id)
 		}
@@ -134,7 +134,7 @@ func (jr *jobRunner) dropInputIfFinished(id int64) {
 	dir := jr.dir(id)
 	for _, name := range []string{"input", "input.done", "groups"} {
 		if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			log.Printf("задание %d: %v", id, err)
+			log.Printf("job %d: %v", id, err)
 		}
 	}
 	os.Remove(dir) // пустая папка (ничего не нашлось) не нужна; с результатом — не удалится
@@ -170,7 +170,7 @@ func (t *tailReader) Read(p []byte) (int, error) {
 			return 0, io.EOF
 		}
 		if time.Since(t.lastGrow) > jobStall {
-			return 0, errors.New("загрузка файла прервалась")
+			return 0, errors.New("The file upload was interrupted.")
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
@@ -228,7 +228,7 @@ func waitInputDone(dir string) error {
 			return nil
 		}
 		if time.Since(started) > jobStall {
-			return errors.New("загрузка списка прервалась")
+			return errors.New("The list upload did not complete.")
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
@@ -357,7 +357,7 @@ func (jr *jobRunner) run(id int64) error {
 	}
 	in, err := os.Open(filepath.Join(dir, "input"))
 	if err != nil {
-		return fmt.Errorf("нет входного файла: %w", err)
+		return fmt.Errorf("The input file is missing: %w", err)
 	}
 	defer in.Close()
 	tail := &tailReader{f: in, done: filepath.Join(dir, "input.done"), lastGrow: time.Now()}
@@ -368,7 +368,7 @@ func (jr *jobRunner) run(id int64) error {
 
 	src, closeSrc, err := walletindex.OpenStream(tail)
 	if err != nil {
-		return fmt.Errorf("не удалось прочитать файл (gzip повреждён?): %w", err)
+		return fmt.Errorf("The file could not be read (corrupted gzip?): %w", err)
 	}
 	defer closeSrc()
 
@@ -514,7 +514,7 @@ func (jr *jobRunner) run(id int64) error {
 	jr.s.usage.addDelta(keyID, 1, total.lines, total.nfound)
 	_, err = jr.s.db.Exec("UPDATE check_jobs SET status='done', processed_bytes=?, found_size=?, finished_at=UTC_TIMESTAMP(), updated_at=UTC_TIMESTAMP() WHERE id=? AND status='processing'",
 		tail.read.Load(), foundSize, id) // приём оборвался (failed) — не перетираем
-	log.Printf("задание %d: %d адресов, валидных %d, с балансом %d", id, total.lines, total.valid, total.nfound)
+	log.Printf("job %d: %d lines, %d valid addresses, %d with a balance", id, total.lines, total.valid, total.nfound)
 	return err
 }
 
@@ -619,7 +619,7 @@ func (jr *jobRunner) purgeEmpty() {
 	for {
 		rows, err := jr.s.db.Query("SELECT id FROM check_jobs WHERE finished_at < ? AND status='done' AND found=0 ORDER BY finished_at LIMIT 5000", before)
 		if err != nil {
-			log.Printf("уборка: %v", err)
+			log.Printf("cleanup: %v", err)
 			return
 		}
 		var ids []any
@@ -637,13 +637,13 @@ func (jr *jobRunner) purgeEmpty() {
 			break
 		}
 		if _, err := jr.s.db.Exec("DELETE FROM check_jobs WHERE id IN ("+strings.Join(marks, ",")+") AND found=0", ids...); err != nil {
-			log.Printf("уборка: %v", err)
+			log.Printf("cleanup: %v", err)
 			return
 		}
 		total += len(ids)
 	}
 	if total > 0 {
-		log.Printf("уборка: удалено заданий без находок: %d", total)
+		log.Printf("cleanup: removed %d jobs with nothing found", total)
 	}
 }
 

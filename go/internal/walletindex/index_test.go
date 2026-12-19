@@ -41,12 +41,12 @@ func TestTableGrowAndExact(t *testing.T) {
 	}
 	for i := n; i < n+50_000; i++ {
 		if _, ok := tb.get(btcaddr.KindP2PKH, key(i, 20)); ok {
-			t.Fatalf("ложное попадание для ключа %d", i)
+			t.Fatalf("false positive for key %d", i)
 		}
 	}
 	// Тот же хэш, но другой тип — это другой адрес (P2PKH и P2SH с одинаковым hash160).
 	if _, ok := tb.get(btcaddr.KindP2SH, key(1, 20)); ok {
-		t.Fatal("P2SH не должен находить P2PKH с тем же хэшем")
+		t.Fatal("P2SH must not match a P2PKH with the same hash")
 	}
 }
 
@@ -84,7 +84,7 @@ func TestIndexGetByAddress(t *testing.T) {
 	}
 	p, _ = btcaddr.Parse("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa")
 	if _, ok := ix.Get(p); ok {
-		t.Error("отсутствующий адрес найден")
+		t.Error("a missing address was found")
 	}
 }
 

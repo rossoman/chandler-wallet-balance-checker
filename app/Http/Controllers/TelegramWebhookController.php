@@ -42,24 +42,51 @@ class TelegramWebhookController extends Controller
         $cmd = strtolower($m[1] ?? '');
         $arg = $m[2] ?? '';
 
+        // Язык ответа: у подключённого чата — сохранённый; иначе язык Telegram у написавшего; иначе язык приложения.
+        app()->setLocale($this->chatLocale($chatId, $msg));
+
         $reply = match (true) {
             $cmd === 'start' && $arg !== '' => $this->link($chatId, $arg, $msg),
             $cmd === 'stop' => $this->unlink($chatId),
-            default => "Здесь приходят уведомления о проверках Wallet Checker.\n\n"
-                ."Чтобы подключить: откройте свой кабинет на ".url('/')." и нажмите «Подключить Telegram».\n"
-                .'/stop — отключить уведомления в этом чате.',
+            default => __('This is where Wallet Checker sends notifications about your checks.')."\n\n"
+                .__('To connect, open your dashboard at :url and click “Connect Telegram”.', ['url' => url('/')])."\n"
+                .__('/stop — turn off notifications in this chat.'),
         };
 
         return response()->json(['method' => 'sendMessage', 'chat_id' => $chatId, 'text' => $reply]);
     }
 
+    private function chatLocale(int $chatId, array $msg): string
+    {
+        $saved = TelegramChat::where('chat_id', $chatId)->latest('id')->value('locale');
+        if (in_array($saved, TelegramChat::LOCALES, true)) {
+            return $saved;
+        }
+        $lang = strtolower((string) ($msg['from']['language_code'] ?? ''));
+        if ($lang === '') {
+            $default = (string) config('app.locale');
+
+            return in_array($default, TelegramChat::LOCALES, true) ? $default : 'en';
+        }
+
+        return str_starts_with($lang, 'ru') ? 'ru' : 'en';
+    }
+
     private function link(int $chatId, string $code, array $msg): string
     {
-        $keyId = preg_match('/^[A-Za-z0-9]{32}$/', $code) ? Cache::pull(self::linkCacheKey($code)) : null;
+        // В кэше — ['key_id' => …, 'locale' => …]; просто число — код, выданный до появления языков.
+        $link = preg_match('/^[A-Za-z0-9]{32}$/', $code) ? Cache::pull(self::linkCacheKey($code)) : null;
+        $keyId = is_array($link) ? ($link['key_id'] ?? null) : $link;
         $key = $keyId ? ApiKey::find($keyId) : null;
         if (! $key) {
-            return 'Ссылка устарела или уже использована. Откройте кабинет и нажмите «Подключить Telegram» ещё раз.';
+            return __('This link has expired or was already used. Open your dashboard and click “Connect Telegram” again.');
         }
+        // Чат пишет на языке кабинета, из которого его подключили.
+        $locale = is_array($link) ? ($link['locale'] ?? null) : null;
+        if (! in_array($locale, TelegramChat::LOCALES, true)) {
+            $locale = in_array(app()->getLocale(), TelegramChat::LOCALES, true) ? app()->getLocale() : 'en';
+        }
+        app()->setLocale($locale);
 
         $chat = $msg['chat'] ?? [];
         $title = match (true) {
@@ -70,18 +97,19 @@ class TelegramWebhookController extends Controller
         $sub = TelegramChat::firstOrNew(['api_key_id' => $key->id, 'chat_id' => $chatId]);
         $sub->title = $title !== null ? mb_substr($title, 0, 190) : null;
         $sub->notify ??= 'found';
+        $sub->locale = $locale;
         $sub->save();
 
-        return "Готово: уведомления по доступу «{$key->name}» будут приходить сюда.\n\n"
-            .'Сейчас: '.mb_strtolower(TelegramChat::MODES[$sub->notify]).'.'
-            .($key->expires_at ? ' Ещё напомню, когда доступ будет заканчиваться.' : '')."\n"
-            ."Изменить или отключить — в кабинете, или командой /stop.";
+        return __('Done: notifications for “:name” will arrive here.', ['name' => $key->name])."\n\n"
+            .__('Current setting: :mode.', ['mode' => mb_strtolower(TelegramChat::modes()[$sub->notify])])
+            .($key->expires_at ? ' '.__('I’ll also remind you when your access is about to expire.') : '')."\n"
+            .__('Change or turn this off in your dashboard, or send /stop.');
     }
 
     private function unlink(int $chatId): string
     {
         $n = TelegramChat::where('chat_id', $chatId)->delete();
 
-        return $n > 0 ? 'Уведомления в этом чате отключены.' : 'Этот чат не подписан на уведомления.';
+        return $n > 0 ? __('Notifications in this chat are turned off.') : __('This chat isn’t subscribed to notifications.');
     }
 }

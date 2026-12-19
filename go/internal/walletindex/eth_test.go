@@ -39,18 +39,18 @@ func TestEthTableExact(t *testing.T) {
 		}
 	}
 	if w, ok := tb.get(&zero); !ok || w.Lo != 0 {
-		t.Fatal("нулевой адрес должен находиться")
+		t.Fatal("the zero address must be found")
 	}
 	for i := n; i < n+20_000; i++ {
 		a := addrN(i, 0)
 		if _, ok := tb.get(&a); ok {
-			t.Fatal("ложное попадание")
+			t.Fatal("false positive")
 		}
 	}
 	big := ethaddr.Wei{Hi: 1 << 31}
 	a := addrN(1, 0)
 	if _, err := tb.put(&a, big); err == nil {
-		t.Fatal("баланс ≥ 2^95 должен отклоняться")
+		t.Fatal("a balance ≥ 2^95 must be rejected")
 	}
 }
 
@@ -66,11 +66,11 @@ func TestEthVanityNoClustering(t *testing.T) {
 	for i := 0; i < n; i++ {
 		a := addrN(i, 8)
 		if _, ok := tb.get(&a); !ok {
-			t.Fatal("не найден")
+			t.Fatal("not found")
 		}
 	}
 	if per := time.Since(start) / n; per > 5*time.Microsecond {
-		t.Fatalf("слишком медленно: %v на поиск — кластеризация", per)
+		t.Fatalf("too slow: %v per lookup — clustering", per)
 	}
 }
 

@@ -17,7 +17,7 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
-        // Админка показывает время по Москве (DateTimePicker сам переводит ввод обратно в UTC).
+        // Админка показывает время в поясе checker.display_tz (DateTimePicker сам переводит ввод обратно в UTC).
         FilamentTimezone::set(config('checker.display_tz'));
 
         RateLimiter::for('checker-api', fn (Request $request) => Limit::perMinute(config('checker.api_rate_limit'))

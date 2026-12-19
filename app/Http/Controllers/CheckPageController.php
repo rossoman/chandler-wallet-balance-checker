@@ -28,14 +28,14 @@ class CheckPageController extends Controller
                 ->withHeaders(['X-Checker-Source' => 'web', 'X-Forwarded-For' => (string) $ip])
                 ->get(rtrim((string) config('checker.go_url'), '/').'/api/v1/check/'.rawurlencode($address));
         } catch (Throwable) {
-            return [null, 'Сервис проверки временно недоступен — попробуйте через минуту.'];
+            return [null, __('The checking service is temporarily unavailable — try again in a minute.')];
         }
 
         return match (true) {
             $response->successful() => [$response->json(), null],
-            $response->status() === 429 => [null, 'Слишком много проверок подряд — подождите минуту.'],
-            $response->status() === 503 => [null, 'База загружается — попробуйте через несколько секунд.'],
-            default => [null, 'Сервис проверки временно недоступен — попробуйте через минуту.'],
+            $response->status() === 429 => [null, __('Too many checks in a row — wait a minute.')],
+            $response->status() === 503 => [null, __('The database is loading — try again in a few seconds.')],
+            default => [null, __('The checking service is temporarily unavailable — try again in a minute.')],
         };
     }
 }

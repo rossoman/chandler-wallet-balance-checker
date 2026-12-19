@@ -47,7 +47,7 @@ func TestKeyCheck(t *testing.T) {
 func TestKeyFromRequest(t *testing.T) {
 	r := httptest.NewRequest("GET", "/api/v1/check/x", nil)
 	if keyFromRequest(r) != "" {
-		t.Fatal("ключа нет")
+		t.Fatal("key not found")
 	}
 	r.Header.Set("Authorization", "Bearer wc_abc")
 	if keyFromRequest(r) != "wc_abc" {
@@ -55,11 +55,11 @@ func TestKeyFromRequest(t *testing.T) {
 	}
 	r.Header.Set("X-API-Key", " wc_xyz ")
 	if keyFromRequest(r) != "wc_xyz" {
-		t.Fatal("X-API-Key приоритетнее")
+		t.Fatal("X-API-Key must take precedence")
 	}
 	q := httptest.NewRequest("GET", "/api/v1/check/x?api_key=wc_abc", nil)
 	if keyFromRequest(q) != "" {
-		t.Fatal("ключ из URL не принимаем")
+		t.Fatal("a key in the URL must not be accepted")
 	}
 }
 
@@ -82,13 +82,13 @@ func TestUsageExact(t *testing.T) {
 		t.Fatalf("%+v", ds)
 	}
 	if len(u.take()) != 0 {
-		t.Fatal("после take счётчики должны обнулиться")
+		t.Fatal("counters must be zero after take")
 	}
 	u.giveBack(ds) // запись не удалась — возвращаем
 	u.add(7, 1, 0)
 	ds = u.take()
 	if ds[0].requests != 160_001 || ds[0].addresses != 480_001 {
-		t.Fatalf("после возврата: %+v", ds)
+		t.Fatalf("after giveBack: %+v", ds)
 	}
 }
 
@@ -132,7 +132,7 @@ func TestUsageConcurrentTake(t *testing.T) {
 		taken += d.requests
 	}
 	if taken != workers*perWorker {
-		t.Fatalf("учтено %d из %d", taken, workers*perWorker)
+		t.Fatalf("counted %d of %d", taken, workers*perWorker)
 	}
 }
 
@@ -142,26 +142,26 @@ func TestLimiterPerIPWindow(t *testing.T) {
 	t0 := time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)
 	for i := 0; i < 3; i++ {
 		if _, _, ok := l.allowAt("a", t0.Add(time.Duration(i)*time.Second)); !ok {
-			t.Fatalf("запрос %d должен пройти", i)
+			t.Fatalf("request %d must pass", i)
 		}
 	}
 	if _, retry, ok := l.allowAt("a", t0.Add(10*time.Second)); ok || retry != 50*time.Second {
-		t.Fatalf("4-й должен быть отклонён, retry=%v", retry)
+		t.Fatalf("the 4th request must be rejected, retry=%v", retry)
 	}
 	if _, _, ok := l.allowAt("b", t0.Add(10*time.Second)); !ok {
-		t.Fatal("другой IP не должен страдать")
+		t.Fatal("another IP must not be affected")
 	}
 	// Через 59 с от первого запроса «a» всё ещё ограничен — нет сброса на круглой минуте.
 	if _, _, ok := l.allowAt("a", t0.Add(59*time.Second)); ok {
-		t.Fatal("окно ещё не истекло")
+		t.Fatal("the window has not expired yet")
 	}
 	if _, _, ok := l.allowAt("a", t0.Add(60*time.Second)); !ok {
-		t.Fatal("новое окно должно открыться")
+		t.Fatal("a new window must open")
 	}
 	// Уборка: старые записи удаляются.
 	l.allowAt("z", t0.Add(5*time.Minute))
 	if _, exists := l.hits["b"]; exists {
-		t.Fatal("истёкшее окно должно быть удалено")
+		t.Fatal("the expired window must be removed")
 	}
 }
 
@@ -170,19 +170,19 @@ func TestCabinetHeadersTrustedOnlyLocally(t *testing.T) {
 	local.RemoteAddr = "127.0.0.1:5555"
 	local.Header.Set("X-Checker-Source", "cabinet")
 	if !fromLocalApp(local) || requestSource(local) != "cabinet" {
-		t.Fatal("локальный запрос Laravel должен считаться кабинетом")
+		t.Fatal("a local request from Laravel must count as the dashboard")
 	}
 	viaNginx := httptest.NewRequest("GET", "/", nil)
 	viaNginx.RemoteAddr = "127.0.0.1:5555"
 	viaNginx.Header.Set("X-Real-IP", "8.8.8.8") // nginx ставит всем внешним
 	viaNginx.Header.Set("X-Checker-Source", "cabinet")
 	if fromLocalApp(viaNginx) || requestSource(viaNginx) != "api" {
-		t.Fatal("внешний запрос через nginx не должен подделать служебные заголовки")
+		t.Fatal("an external request via nginx must not be able to spoof internal headers")
 	}
 	remote := httptest.NewRequest("GET", "/", nil)
 	remote.RemoteAddr = "8.8.8.8:5555"
 	if fromLocalApp(remote) {
-		t.Fatal("удалённый адрес")
+		t.Fatal("remote address")
 	}
 
 	ks := storeWith(map[string]apiKey{"wc_a": {id: 7, active: true}})

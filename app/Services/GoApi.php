@@ -30,14 +30,14 @@ class GoApi
                     ])
                     ->post($this->url('/api/v1/check/batch'), ['addresses' => $chunk]);
             } catch (Throwable) {
-                throw new RuntimeException('Сервис проверки временно недоступен — попробуйте через минуту.');
+                throw new RuntimeException(__('The checking service is temporarily unavailable — try again in a minute.'));
             }
 
             if (! $response->successful()) {
                 throw new RuntimeException(match ($response->status()) {
-                    503 => 'База загружается — попробуйте через несколько секунд.',
-                    403 => 'Доступ закончился: пробный период истёк или ключ отключён.',
-                    default => 'Сервис проверки вернул ошибку ('.$response->status().').',
+                    503 => __('The database is loading — try again in a few seconds.'),
+                    403 => __('Your access has ended: the trial expired or the key was disabled.'),
+                    default => __('The checking service returned an error (:status).', ['status' => $response->status()]),
                 });
             }
             array_push($out, ...$response->json('data', []));

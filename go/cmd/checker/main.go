@@ -60,13 +60,13 @@ func main() {
 	}
 
 	envPath := flag.String("env", defaultEnv, "Laravel .env (DB_*, CHECKER_*)")
-	listen := flag.String("listen", "127.0.0.1:8096", "адрес для HTTP")
-	dataFlag := flag.String("data", "", "каталог индексов (*.idx); по умолчанию storage/app/data рядом с .env")
+	listen := flag.String("listen", "127.0.0.1:8096", "HTTP listen address")
+	dataFlag := flag.String("data", "", "index directory (*.idx); defaults to storage/app/data next to .env")
 	flag.Parse()
 
 	env, err := readEnv(*envPath)
 	if err != nil {
-		log.Fatalf("читаю %s: %v", *envPath, err)
+		log.Fatalf("reading %s: %v", *envPath, err)
 	}
 
 	cfg := config{
@@ -115,7 +115,7 @@ func main() {
 		stopUse: make(chan struct{}),
 	}
 	if err := s.keys.load(context.Background(), db); err != nil {
-		log.Printf("ключи: не загружены: %v — запросы с ключом будут отклоняться, пока не загрузятся", err)
+		log.Printf("keys: initial load failed: %v — requests with an API key will be rejected until the keys load", err)
 	}
 	go s.keys.refreshLoop(db)
 	s.useWG.Add(1)
@@ -132,7 +132,7 @@ func main() {
 	go s.loadLoop("bitcoin")
 	go s.loadLoop("ethereum")
 
-	notify := newNotifier(s, jobsRoot(s), orDefault(env["TELEGRAM_API"], "https://api.telegram.org"), env["TELEGRAM_BOT_TOKEN"])
+	notify := newNotifier(s, jobsRoot(s), orDefault(env["TELEGRAM_API"], "https://api.telegram.org"), env["TELEGRAM_BOT_TOKEN"], env["CHECKER_DISPLAY_TZ"])
 	jobs := newJobRunner(s, atoi(env["CHECKER_JOB_WORKERS"], 2), notify)
 	mux.HandleFunc("POST /internal/jobs/{id}/start", jobs.handleStart)
 	mux.HandleFunc("POST /api/v1/batches", s.limited(jobs.handleBatchSubmit))
@@ -154,7 +154,7 @@ func main() {
 	}
 
 	go func() {
-		log.Printf("checker слушает %s (лимит %d/мин, журнал=%v)", cfg.listen, cfg.rateLimit, cfg.logLookups)
+		log.Printf("checker listening on %s (rate limit %d/min, lookup log=%v)", cfg.listen, cfg.rateLimit, cfg.logLookups)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatal(err)
 		}
@@ -395,12 +395,12 @@ func (s *server) loadLoop(network string) {
 		sig := fileSig(path)
 		if sig == "-" {
 			if !warned {
-				log.Printf("индекс %s: нет файла %s — адреса этой сети получают 503, пока его не соберут (checker build)", network, path)
+				log.Printf("index %s: %s not found — addresses on this network get 503 until it is built (checker build)", network, path)
 				warned = true
 			}
 		} else if sig != last {
 			if err := s.load(network, path); err != nil {
-				log.Printf("индекс %s: %v (повтор через 30 с)", network, err)
+				log.Printf("index %s: %v (retrying in 30s)", network, err)
 				time.Sleep(30 * time.Second)
 				continue
 			}
@@ -423,7 +423,7 @@ func (s *server) load(network, path string) error {
 			return err
 		}
 		s.index.Store(ix)
-		log.Printf("индекс bitcoin: %d адресов, %.2f ГБ, загружен за %s (дамп %s, as_of=%s)",
+		log.Printf("index bitcoin: %d addresses, %.2f GB, loaded in %s (dump %s, as_of=%s)",
 			ix.Stats.Rows, float64(ix.Stats.Bytes)/(1<<30), time.Since(t).Round(time.Millisecond), ix.Stats.Source, deref(ix.Stats.AsOf))
 	case "ethereum":
 		s.ethLoading.Store(true)
@@ -433,7 +433,7 @@ func (s *server) load(network, path string) error {
 			return err
 		}
 		s.ethIndex.Store(ix)
-		log.Printf("индекс ethereum: %d адресов, %.2f ГБ, загружен за %s (дамп %s, as_of=%s)",
+		log.Printf("index ethereum: %d addresses, %.2f GB, loaded in %s (dump %s, as_of=%s)",
 			ix.Stats.Rows, float64(ix.Stats.Bytes)/(1<<30), time.Since(t).Round(time.Millisecond), ix.Stats.Source, deref(ix.Stats.AsOf))
 	}
 	return nil
@@ -575,12 +575,12 @@ func (s *server) lookupWriter() {
 			args = append(args, r.address, r.valid, r.network, r.typ, r.found, r.balance, r.source, r.keyID, r.ip, r.at.Format("2006-01-02 15:04:05"))
 		}
 		if _, err := s.db.Exec(q.String(), args...); err != nil {
-			log.Printf("журнал: %v", err)
+			log.Printf("lookup log: %v", err)
 		}
 		s.upsertChecked(batch)
 		batch = batch[:0]
 		if d := s.dropped.Swap(0); d > 0 {
-			log.Printf("журнал: пропущено %d строк (переполнение очереди)", d)
+			log.Printf("lookup log: dropped %d rows (queue full)", d)
 		}
 	}
 
@@ -680,7 +680,7 @@ func (s *server) upsertChecked(batch []lookupRow) {
 			return
 		}
 	}
-	log.Printf("checked_wallets: взаимная блокировка трижды подряд — пачка пропущена")
+	log.Printf("checked_wallets: deadlock three times in a row — batch skipped")
 }
 
 func isZeroBalance(b any) bool {
@@ -824,7 +824,7 @@ func serverError(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"message": "Database is loading, retry shortly."})
 		return
 	}
-	log.Printf("ошибка: %v", err)
+	log.Printf("error: %v", err)
 	writeJSON(w, http.StatusInternalServerError, map[string]string{"message": "Server Error"})
 }
 

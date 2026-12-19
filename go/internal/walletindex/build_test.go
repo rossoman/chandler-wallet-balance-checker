@@ -49,7 +49,7 @@ func TestBuildBTCSaveLoad(t *testing.T) {
 			t.Fatalf("gz=%v stats=%+v", gz, st)
 		}
 		if st.Checksum != 24859759262947+14084998554169+13001007903066+5+42+100 {
-			t.Fatalf("сумма %d", st.Checksum)
+			t.Fatalf("sum %d", st.Checksum)
 		}
 
 		path := filepath.Join(t.TempDir(), "bitcoin.idx")
@@ -72,7 +72,7 @@ func TestBuildBTCSaveLoad(t *testing.T) {
 			}
 		}
 		if *lx.Stats.AsOf != asOf || lx.Stats.Checksum != st.Checksum {
-			t.Fatal("статистика не сохранилась")
+			t.Fatal("stats were not saved")
 		}
 	}
 }
@@ -111,10 +111,10 @@ func TestCorruptIndexRejected(t *testing.T) {
 	b[len(b)-10] ^= 0xFF // портим байт в данных таблицы
 	os.WriteFile(path, b, 0o644)
 	if _, err := LoadETH(path); err == nil {
-		t.Fatal("повреждённый индекс должен отклоняться")
+		t.Fatal("a corrupted index must be rejected")
 	}
 	if _, err := LoadBTC(path); err == nil {
-		t.Fatal("индекс ETH не должен читаться как BTC")
+		t.Fatal("an ETH index must not load as BTC")
 	}
 }
 
@@ -134,7 +134,7 @@ func TestBuildDuplicateLastWinsAcrossChunks(t *testing.T) {
 		}
 		a, _, _ := ethaddr.Parse("c02aaa39b223fe8d0a0e5c4f27ead9083c756cc2")
 		if w, _ := ix.Get(a); w.String() != "7" {
-			t.Fatalf("попытка %d: победило %s, а должна последняя строка (7)", i, w.String())
+			t.Fatalf("attempt %d: %s won, want the last line (7)", i, w.String())
 		}
 		if ix.Stats.Rows != 2 || ix.Stats.Dups != ix.Stats.Lines-2 {
 			t.Fatalf("%+v", ix.Stats)

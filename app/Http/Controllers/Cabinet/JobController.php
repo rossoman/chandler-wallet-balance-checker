@@ -15,7 +15,8 @@ use Throwable;
 /**
  * Проверка файлом. Браузер шлёт файл частями по 8 МБ (с докачкой после обрыва);
  * Go начинает проверку сразу и читает файл по мере загрузки.
- * Те же действия доступны по API-ключу: /api/v1/jobs (routes/api.php).
+ * Те же действия доступны по API-ключу: /api/v1/jobs (routes/api.php) — там сообщения всегда на английском
+ * (локаль en ставит EnsureApiKey), в кабинете — на языке посетителя.
  */
 class JobController extends Controller
 {
@@ -30,18 +31,18 @@ class JobController extends Controller
             'filename' => ['required', 'string', 'max:255', 'regex:/\.(txt|csv|tsv|gz)$/i'],
             'size' => ['required', 'integer', 'min:1', 'max:'.config('checker.job_max_bytes')],
         ], [
-            'filename.regex' => 'Подойдёт файл .txt, .csv или .gz.',
-            'size.max' => 'Файл слишком большой.',
+            'filename.regex' => __('Use a .txt, .csv or .gz file.'),
+            'size.max' => __('The file is too large.'),
         ]);
 
         if (! $client->isUsable()) {
-            return response()->json(['message' => 'Доступ закончился: пробный период истёк или ключ отключён.'], 403);
+            return response()->json(['message' => __('Your access has ended: the trial expired or the key was disabled.')], 403);
         }
         $active = $client->isTrial()
             ? CheckJob::where('api_key_id', $client->id)->whereIn('status', ['uploading', 'processing'])->count()
             : 0;
         if ($active >= self::ACTIVE_LIMIT) {
-            return response()->json(['message' => 'На пробном доступе — не больше '.self::ACTIVE_LIMIT.' проверок одновременно. Дождитесь окончания текущих.'], 429);
+            return response()->json(['message' => __('Trial access allows up to :n checks at a time. Wait for the current ones to finish.', ['n' => self::ACTIVE_LIMIT])], 429);
         }
 
         $job = CheckJob::create(['api_key_id' => $client->id, 'filename' => basename($data['filename']), 'size' => $data['size']]);
@@ -57,7 +58,7 @@ class JobController extends Controller
     {
         $job = $this->job($request, $id);
         if ($job->status !== 'uploading' && $job->status !== 'processing') {
-            return response()->json(['message' => 'Задание уже завершено.'], 409);
+            return response()->json(['message' => __('This job has already finished.')], 409);
         }
         if ($job->uploaded >= $job->size) {
             return response()->json(['uploaded' => $job->uploaded]);
@@ -66,7 +67,7 @@ class JobController extends Controller
         $offset = (int) $request->query('offset', -1);
         $body = $request->getContent();
         if (strlen($body) === 0 || strlen($body) > self::CHUNK) {
-            return response()->json(['message' => 'Неверный размер части.'], 422);
+            return response()->json(['message' => __('Invalid chunk size.')], 422);
         }
 
         $fh = fopen($job->inputPath(), 'ab');
@@ -84,7 +85,7 @@ class JobController extends Controller
             flock($fh, LOCK_UN);
             fclose($fh);
 
-            return response()->json(['message' => 'Часть выходит за размер файла.'], 422);
+            return response()->json(['message' => __('The chunk exceeds the file size.')], 422);
         }
         fwrite($fh, $body);
         fflush($fh);

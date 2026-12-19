@@ -27,11 +27,11 @@ type entry struct {
 }
 
 func main() {
-	base := flag.String("url", "http://127.0.0.1:8096", "база API")
-	sample := flag.String("sample", "sample.tsv", "файл адрес<TAB>баланс")
-	conc := flag.Int("c", 32, "параллельных соединений")
-	total := flag.Int("n", 100000, "всего запросов")
-	apiKey := flag.String("key", "", "API-ключ (заголовок X-API-Key)")
+	base := flag.String("url", "http://127.0.0.1:8096", "API base URL")
+	sample := flag.String("sample", "sample.tsv", "sample file: address<TAB>balance")
+	conc := flag.Int("c", 32, "concurrent connections")
+	total := flag.Int("n", 100000, "total requests")
+	apiKey := flag.String("key", "", "API key (sent as the X-API-Key header)")
 	flag.Parse()
 
 	entries := load(*sample)
@@ -102,7 +102,7 @@ func main() {
 		cs = append(cs, fmt.Sprintf("%v:%d", k, v.(*atomic.Int64).Load()))
 		return true
 	})
-	fmt.Printf("c=%-4d n=%-7d %8.0f req/s   p50=%.2fms p95=%.2fms p99=%.2fms   ошибок=%d  неверных=%d  коды=%s\n",
+	fmt.Printf("c=%-4d n=%-7d %8.0f req/s   p50=%.2fms p95=%.2fms p99=%.2fms   errors=%d  mismatches=%d  codes=%s\n",
 		*conc, len(all), float64(len(all))/elapsed.Seconds(), p(.5), p(.95), p(.99), errs.Load(), wrong.Load(), strings.Join(cs, ","))
 }
 

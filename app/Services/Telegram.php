@@ -19,11 +19,11 @@ class Telegram
     {
         $token = (string) config('services.telegram.token');
         if ($token === '') {
-            throw new RuntimeException('TELEGRAM_BOT_TOKEN не задан.');
+            throw new RuntimeException(__('TELEGRAM_BOT_TOKEN is not set.'));
         }
         $res = Http::timeout(15)->asJson()->post("https://api.telegram.org/bot{$token}/{$method}", $params)->json();
         if (! is_array($res) || ! ($res['ok'] ?? false)) {
-            throw new RuntimeException("Telegram {$method}: ".($res['description'] ?? 'нет ответа'));
+            throw new RuntimeException("Telegram {$method}: ".($res['description'] ?? __('no response')));
         }
 
         return $res;

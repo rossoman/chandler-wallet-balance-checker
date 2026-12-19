@@ -9,31 +9,31 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Process;
 
 #[Signature('wallets:import
-    {file : Дамп: адрес<TAB>баланс (TSV или .gz). Bitcoin — сатоши, Ethereum — wei}
-    {--network=bitcoin : bitcoin или ethereum}
-    {--as-of= : На какую дату балансы (ISO 8601). По умолчанию — дата изменения файла}')]
-#[Description('Загрузить новую базу: Go собирает индекс из дампа, API подхватывает его без простоя')]
+    {file : Dump: address<TAB>balance (TSV or .gz). Bitcoin in satoshi, Ethereum in wei}
+    {--network=bitcoin : bitcoin or ethereum}
+    {--as-of= : Date the balances are current as of (ISO 8601). Defaults to the file modification time}')]
+#[Description('Load a new database: Go builds the index from a dump and the API picks it up with no downtime')]
 class ImportWallets extends Command
 {
     public function handle(): int
     {
         $network = $this->option('network');
         if (! in_array($network, Snapshot::NETWORKS, true)) {
-            $this->error("Неизвестная сеть: {$network} (bitcoin | ethereum)");
+            $this->error(__('Unknown network: :network (bitcoin | ethereum)', ['network' => $network]));
 
             return self::FAILURE;
         }
 
         $file = $this->argument('file');
         if (! is_readable($file)) {
-            $this->error("Файл не найден: {$file}");
+            $this->error(__('File not found: :file', ['file' => $file]));
 
             return self::FAILURE;
         }
 
         $bin = config('checker.go_bin');
         if (! $bin || ! is_executable($bin)) {
-            $this->error('Не найден бинарник Go API (CHECKER_GO_BIN): '.($bin ?: 'не задан'));
+            $this->error(__('Go API binary not found (CHECKER_GO_BIN): :bin', ['bin' => $bin ?: __('not set')]));
 
             return self::FAILURE;
         }

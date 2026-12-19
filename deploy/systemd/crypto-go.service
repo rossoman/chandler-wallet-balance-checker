@@ -1,5 +1,5 @@
 [Unit]
-Description=Wallet Checker — быстрый API на Go
+Description=Wallet Checker — Go API
 After=network.target mysql.service
 
 [Service]
@@ -9,9 +9,9 @@ ExecStart=/var/www/wallet-checker/shared/go/checker -env /var/www/wallet-checker
 Restart=always
 RestartSec=2
 LimitNOFILE=65536
-# При нехватке памяти ядро должно убить нас, а не MySQL и соседние сервисы.
+# If memory runs out, the kernel should kill this service rather than MySQL and its neighbours.
 OOMScoreAdjust=300
-# Индексы ~10.7 ГБ, в работе ~24 ГБ; при подмене сети нужно ещё столько же, сколько весит её индекс (ETH 8.2 ГБ).
+# Indexes take ~10.7 GB, ~24 GB in operation; swapping a network's index needs as much again as that index weighs (ETH: 8.2 GB).
 MemoryMax=40G
 
 [Install]

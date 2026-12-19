@@ -22,13 +22,19 @@ class CheckedWalletResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedWallet;
 
-    protected static ?string $modelLabel = 'кошелёк';
-
-    protected static ?string $pluralModelLabel = 'кошельки';
-
     protected static ?int $navigationSort = 1;
 
     protected static bool $isGloballySearchable = false;
+
+    public static function getModelLabel(): string
+    {
+        return __('admin.checked_wallets.model');
+    }
+
+    public static function getPluralModelLabel(): string
+    {
+        return __('admin.checked_wallets.plural');
+    }
 
     public static function canCreate(): bool
     {
@@ -42,23 +48,23 @@ class CheckedWalletResource extends Resource
             ->defaultSort('last_checked_at', 'desc')
             ->paginationMode(PaginationMode::Simple)
             ->columns([
-                TextColumn::make('network')->label('Сеть')->badge()
+                TextColumn::make('network')->label(__('admin.common.network'))->badge()
                     ->formatStateUsing(fn (string $state) => $state === 'ethereum' ? 'ETH' : 'BTC')
                     ->color(fn (string $state) => $state === 'ethereum' ? 'info' : 'warning'),
-                TextColumn::make('address')->label('Адрес')->fontFamily('mono')->copyable()->limit(46)
+                TextColumn::make('address')->label(__('admin.common.address'))->fontFamily('mono')->copyable()->limit(46)
                     ->searchable(query: fn (Builder $query, string $search) => $query->where('address', 'like', addcslashes(trim($search), '%_\\').'%')),
-                TextColumn::make('balance')->label('Баланс')->fontFamily('mono')->alignEnd()->sortable()
+                TextColumn::make('balance')->label(__('admin.common.balance'))->fontFamily('mono')->alignEnd()->sortable()
                     ->formatStateUsing(fn ($state, CheckedWallet $record) => CheckedWallet::formatBalance($record->network, $state)),
-                IconColumn::make('found')->label('В базе')->boolean(),
-                TextColumn::make('apiKey.name')->label('Клиент')->placeholder('без ключа'),
-                TextColumn::make('checks')->label('Проверок')->numeric(thousandsSeparator: ' ')->alignEnd()->sortable(),
-                TextColumn::make('last_checked_at')->label('Последняя проверка')->dateTime('d.m.Y H:i')->sortable(),
-                TextColumn::make('first_checked_at')->label('Первая')->dateTime('d.m.Y H:i')->toggleable(isToggledHiddenByDefault: true),
+                IconColumn::make('found')->label(__('admin.common.in_database'))->boolean(),
+                TextColumn::make('apiKey.name')->label(__('admin.common.client'))->placeholder(__('admin.common.no_key')),
+                TextColumn::make('checks')->label(__('admin.checked_wallets.checks'))->numeric(thousandsSeparator: ' ')->alignEnd()->sortable(),
+                TextColumn::make('last_checked_at')->label(__('admin.checked_wallets.last_checked'))->dateTime('d.m.Y H:i')->sortable(),
+                TextColumn::make('first_checked_at')->label(__('admin.checked_wallets.first_checked'))->dateTime('d.m.Y H:i')->toggleable(isToggledHiddenByDefault: true),
             ])
             ->filters([
-                SelectFilter::make('network')->label('Сеть')->options(['bitcoin' => 'Bitcoin', 'ethereum' => 'Ethereum']),
-                SelectFilter::make('api_key_id')->label('Клиент')->relationship('apiKey', 'name')->searchable(),
-                TernaryFilter::make('found')->label('Найден в базе'),
+                SelectFilter::make('network')->label(__('admin.common.network'))->options(['bitcoin' => 'Bitcoin', 'ethereum' => 'Ethereum']),
+                SelectFilter::make('api_key_id')->label(__('admin.common.client'))->relationship('apiKey', 'name')->searchable(),
+                TernaryFilter::make('found')->label(__('admin.common.found_in_database')),
             ]);
     }
 

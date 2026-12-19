@@ -72,17 +72,17 @@ func readHeader(r io.Reader, network byte, stats any) error {
 		return err
 	}
 	if string(head[:len(magic)]) != string(magic) {
-		return errors.New("не файл индекса (сигнатура)")
+		return errors.New("not an index file (bad signature)")
 	}
 	if head[len(magic)] != network {
-		return fmt.Errorf("индекс другой сети (%q)", head[len(magic)])
+		return fmt.Errorf("index is for a different network (%q)", head[len(magic)])
 	}
 	var n uint32
 	if err := binary.Read(r, binary.LittleEndian, &n); err != nil {
 		return err
 	}
 	if n > 1<<20 {
-		return errors.New("повреждённый заголовок")
+		return errors.New("corrupted header")
 	}
 	js := make([]byte, n)
 	if _, err := io.ReadFull(r, js); err != nil {
@@ -112,7 +112,7 @@ func readSection(r io.Reader) (hashLen, slot int, capacity uint64, n int, data [
 		return
 	}
 	if h.Slot == 0 || h.Len != h.Cap*uint64(h.Slot) || h.Len > 1<<40 {
-		err = errors.New("повреждённая секция")
+		err = errors.New("corrupted section")
 		return
 	}
 	data = make([]byte, h.Len)
@@ -124,7 +124,7 @@ func readSection(r io.Reader) (hashLen, slot int, capacity uint64, n int, data [
 		return
 	}
 	if crc32.Checksum(data, castagnoli) != sum {
-		err = errors.New("контрольная сумма не сошлась — файл индекса повреждён")
+		err = errors.New("checksum mismatch — the index file is corrupted")
 		return
 	}
 	return int(h.HashLen), int(h.Slot), h.Cap, int(h.N), data, nil
@@ -169,7 +169,7 @@ func LoadBTC(path string) (*Index, error) {
 			return nil, err
 		}
 		if hl != want || slot != 1+hl+8 {
-			return nil, errors.New("неожиданный формат таблицы")
+			return nil, errors.New("unexpected table format")
 		}
 		t := &table{hashLen: hl, slot: slot, cap: c, n: n, data: data}
 		if i == 0 {
@@ -198,7 +198,7 @@ func LoadBTC(path string) (*Index, error) {
 		ix.other[string(a)] = b
 	}
 	if rows := ix.t20.n + ix.t32.n + len(ix.other); rows != ix.Stats.Rows {
-		return nil, fmt.Errorf("в файле %d адресов, в заголовке %d", rows, ix.Stats.Rows)
+		return nil, fmt.Errorf("file holds %d addresses, header says %d", rows, ix.Stats.Rows)
 	}
 	return ix, nil
 }
@@ -230,10 +230,10 @@ func LoadETH(path string) (*EthIndex, error) {
 		return nil, err
 	}
 	if hl != 20 || slot != ethSlot {
-		return nil, errors.New("неожиданный формат таблицы ETH")
+		return nil, errors.New("unexpected ETH table format")
 	}
 	if n != ix.Stats.Rows {
-		return nil, fmt.Errorf("в файле %d адресов, в заголовке %d", n, ix.Stats.Rows)
+		return nil, fmt.Errorf("file holds %d addresses, header says %d", n, ix.Stats.Rows)
 	}
 	ix.t = &ethTable{cap: c, n: n, data: data}
 	return ix, nil

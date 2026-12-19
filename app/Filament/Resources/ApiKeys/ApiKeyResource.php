@@ -30,22 +30,28 @@ class ApiKeyResource extends Resource
 
     protected static ?string $recordTitleAttribute = 'name';
 
-    protected static ?string $modelLabel = 'API-ключ';
-
-    protected static ?string $pluralModelLabel = 'API-ключи';
-
     protected static ?int $navigationSort = 3;
+
+    public static function getModelLabel(): string
+    {
+        return __('admin.api_keys.model');
+    }
+
+    public static function getPluralModelLabel(): string
+    {
+        return __('admin.api_keys.plural');
+    }
 
     public static function form(Schema $schema): Schema
     {
         return $schema->components([
-            TextInput::make('name')->label('Клиент')->required()->maxLength(255),
-            TextInput::make('email')->label('Email')->email()->maxLength(255),
-            DateTimePicker::make('expires_at')->label('Оплачено до')
-                ->helperText('Пусто — бессрочно. После этой даты доступ (кабинет и API) перестаёт работать. У пробного периода дата ставится сама при первом входе.')
+            TextInput::make('name')->label(__('admin.common.client'))->required()->maxLength(255),
+            TextInput::make('email')->label(__('admin.common.email'))->email()->maxLength(255),
+            DateTimePicker::make('expires_at')->label(__('admin.api_keys.expires_at'))
+                ->helperText(__('admin.api_keys.expires_at_help'))
                 ->seconds(false),
-            Toggle::make('active')->label('Активен')->default(true)->inline(false),
-            Textarea::make('notes')->label('Заметки')->rows(2)->columnSpanFull(),
+            Toggle::make('active')->label(__('admin.api_keys.active'))->default(true)->inline(false),
+            Textarea::make('notes')->label(__('admin.common.notes'))->rows(2)->columnSpanFull(),
         ]);
     }
 
@@ -63,64 +69,65 @@ class ApiKeyResource extends Resource
                 ->withSum(['checkedWallets as checked_eth' => fn ($q) => $q->where('network', 'ethereum')], 'balance'))
             ->defaultSort('id', 'desc')
             ->columns([
-                TextColumn::make('name')->label('Клиент')->searchable()
+                TextColumn::make('name')->label(__('admin.common.client'))->searchable()
                     ->description(fn (ApiKey $record) => $record->email),
-                TextColumn::make('key_prefix')->label('Ключ')->fontFamily('mono')
+                TextColumn::make('key_prefix')->label(__('admin.common.key'))->fontFamily('mono')
                     ->formatStateUsing(fn (string $state) => $state.'…'),
-                TextColumn::make('status')->label('Статус')->badge()
+                TextColumn::make('status')->label(__('admin.common.status'))->badge()
                     ->state(fn (ApiKey $record) => match (true) {
-                        ! $record->active => 'Отключён',
-                        $record->invite_hash !== null && $record->activated_at === null => 'Приглашён',
-                        $record->expires_at?->isPast() => 'Истёк',
-                        $record->isTrial() => 'Пробный',
-                        default => 'Работает',
+                        ! $record->active => 'disabled',
+                        $record->invite_hash !== null && $record->activated_at === null => 'invited',
+                        $record->expires_at?->isPast() => 'expired',
+                        $record->isTrial() => 'trial',
+                        default => 'active',
                     })
+                    ->formatStateUsing(fn (string $state) => __('admin.api_keys.statuses.'.$state))
                     ->color(fn (string $state) => match ($state) {
-                        'Работает' => 'success',
-                        'Пробный', 'Приглашён' => 'info',
-                        'Истёк' => 'warning',
+                        'active' => 'success',
+                        'trial', 'invited' => 'info',
+                        'expired' => 'warning',
                         default => 'danger',
                     }),
-                ToggleColumn::make('active')->label('Вкл.'),
-                TextColumn::make('expires_at')->label('Оплачено до')->dateTime('d.m.Y H:i')->sortable()
-                    ->placeholder('бессрочно'),
-                TextColumn::make('today_addresses')->label('Сегодня')->numeric(thousandsSeparator: ' ')->placeholder('0')->alignEnd(),
-                TextColumn::make('month_addresses')->label('За месяц')->numeric(thousandsSeparator: ' ')->placeholder('0')->alignEnd(),
-                TextColumn::make('total_addresses')->label('Всего')->numeric(thousandsSeparator: ' ')->placeholder('0')->alignEnd()
+                ToggleColumn::make('active')->label(__('admin.api_keys.enabled')),
+                TextColumn::make('expires_at')->label(__('admin.api_keys.expires_at'))->dateTime('d.m.Y H:i')->sortable()
+                    ->placeholder(__('admin.api_keys.no_expiry')),
+                TextColumn::make('today_addresses')->label(__('admin.api_keys.today'))->numeric(thousandsSeparator: ' ')->placeholder('0')->alignEnd(),
+                TextColumn::make('month_addresses')->label(__('admin.api_keys.this_month'))->numeric(thousandsSeparator: ' ')->placeholder('0')->alignEnd(),
+                TextColumn::make('total_addresses')->label(__('admin.api_keys.total'))->numeric(thousandsSeparator: ' ')->placeholder('0')->alignEnd()
                     ->toggleable(isToggledHiddenByDefault: true),
-                TextColumn::make('checked_btc')->label('Проверено, BTC')->fontFamily('mono')->alignEnd()
+                TextColumn::make('checked_btc')->label(__('admin.api_keys.checked_btc'))->fontFamily('mono')->alignEnd()
                     ->formatStateUsing(fn ($state) => \App\Support\Btc::fromSatoshi((int) $state))->placeholder('0'),
-                TextColumn::make('checked_eth')->label('Проверено, ETH')->fontFamily('mono')->alignEnd()
+                TextColumn::make('checked_eth')->label(__('admin.api_keys.checked_eth'))->fontFamily('mono')->alignEnd()
                     ->formatStateUsing(fn ($state) => \App\Support\Eth::fromWei((string) $state))->placeholder('0')
                     ->toggleable(),
-                TextColumn::make('last_used_at')->label('Последний запрос')->since()->sortable()->placeholder('—'),
+                TextColumn::make('last_used_at')->label(__('admin.api_keys.last_used'))->since()->sortable()->placeholder('—'),
             ])
             ->filters([
-                TernaryFilter::make('active')->label('Активен'),
+                TernaryFilter::make('active')->label(__('admin.api_keys.active')),
             ])
             ->recordActions([
                 Action::make('invite')
-                    ->label('Ссылка')
+                    ->label(__('admin.api_keys.link'))
                     ->icon(Heroicon::OutlinedLink)
                     ->color('info')
                     ->requiresConfirmation()
-                    ->modalHeading('Новая ссылка в кабинет')
-                    ->modalDescription('Будет создана новая ссылка-приглашение; прежняя (если была) перестанет работать.')
+                    ->modalHeading(__('admin.api_keys.link_heading'))
+                    ->modalDescription(__('admin.api_keys.link_description'))
                     ->action(function (ApiKey $record) {
                         $link = $record->issueInvite();
                         $record->save();
-                        static::showInvite($link, 'Ссылка для «'.$record->name.'»');
+                        static::showInvite($link, __('admin.api_keys.link_title', ['name' => $record->name]));
                     }),
                 Action::make('reissue')
-                    ->label('Перевыпустить')
+                    ->label(__('admin.api_keys.reissue'))
                     ->icon(Heroicon::OutlinedArrowPath)
                     ->color('warning')
                     ->requiresConfirmation()
-                    ->modalDescription('Старый ключ перестанет работать в течение нескольких секунд. Новый будет показан один раз.')
+                    ->modalDescription(__('admin.api_keys.reissue_description'))
                     ->action(function (ApiKey $record) {
                         $plain = $record->issueSecret();
                         $record->save();
-                        static::showSecret($plain, 'Новый ключ для «'.$record->name.'»');
+                        static::showSecret($plain, __('admin.api_keys.reissue_title', ['name' => $record->name]));
                     }),
                 EditAction::make(),
                 DeleteAction::make(),
@@ -132,8 +139,8 @@ class ApiKeyResource extends Resource
     {
         Notification::make()
             ->title($title)
-            ->body('Скопируйте сейчас — повторно его не показать:<br><br><code style="user-select:all;word-break:break-all">'
-                .e($plain).'</code><br><br>Заголовок запроса: <code>X-API-Key: …</code>')
+            ->body(e(__('admin.api_keys.secret_copy_now')).'<br><br><code style="user-select:all;word-break:break-all">'
+                .e($plain).'</code><br><br>'.e(__('admin.api_keys.secret_header')).' <code>X-API-Key: …</code>')
             ->success()
             ->persistent()
             ->send();
@@ -144,7 +151,7 @@ class ApiKeyResource extends Resource
     {
         Notification::make()
             ->title($title)
-            ->body('Отправьте клиенту — по ней он сразу попадает в кабинет. Повторно эту ссылку не показать:<br><br>'
+            ->body(e(__('admin.api_keys.invite_body')).'<br><br>'
                 .'<code style="user-select:all;word-break:break-all">'.e($link).'</code>')
             ->success()
             ->persistent()

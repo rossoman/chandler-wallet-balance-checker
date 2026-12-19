@@ -172,7 +172,7 @@ func BuildBTC(path string, asOf *string, expected int) (*Index, error) {
 					}
 					bal, err := strconv.ParseInt(string(bs), 10, 64)
 					if err != nil {
-						b.bad = fmt.Errorf("баланс %q не помещается в int64", bs)
+						b.bad = fmt.Errorf("balance %q does not fit in int64", bs)
 						break
 					}
 					b.lines++

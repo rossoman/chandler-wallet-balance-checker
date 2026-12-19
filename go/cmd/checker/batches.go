@@ -326,7 +326,7 @@ var (
 	errBadGroups     = errors.New(`Expected "groups": [{"id": "...", "comment": "...", "addresses": ["...", ...]}, ...].`)
 	errGroupsFirst   = errors.New(`Send "groups" before "addresses" (or only "groups").`)
 	errTooManyGroups = fmt.Errorf("Too many groups: at most %d per request.", maxGroups)
-	errTrialLimit    = fmt.Errorf("На пробном доступе — не больше %d проверок одновременно. Дождитесь окончания текущих.", trialActiveJobs)
+	errTrialLimit    = fmt.Errorf("Trial access allows at most %d checks at a time. Wait for the running ones to finish.", trialActiveJobs)
 )
 
 // deadlineReader продлевает срок чтения тела, пока данные идут: большой список может приниматься долго.
@@ -409,7 +409,7 @@ func (jr *jobRunner) handleBatchSubmit(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"message": err.Error()})
 		return
 	case errors.As(err, &tooBig):
-		sink.finish(false, "список больше допустимого размера")
+		sink.finish(false, "The list is larger than the allowed size.")
 		validationError(w, "addresses", fmt.Sprintf("The body must not be larger than %d bytes.", jr.s.cfg.jobMaxBytes))
 		return
 	case errors.Is(err, errBadBody), errors.Is(err, errBadGroups), errors.Is(err, errGroupsFirst), errors.Is(err, errTooManyGroups):
@@ -421,8 +421,8 @@ func (jr *jobRunner) handleBatchSubmit(w http.ResponseWriter, r *http.Request) {
 		validationError(w, field, err.Error())
 		return
 	case err != nil:
-		sink.finish(false, "приём списка прервался")
-		log.Printf("пакет: %v", err)
+		sink.finish(false, "The list upload was interrupted.")
+		log.Printf("batch: %v", err)
 		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Body read failed."})
 		return
 	case sink.f == nil:

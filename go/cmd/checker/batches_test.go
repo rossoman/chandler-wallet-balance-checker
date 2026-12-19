@@ -37,13 +37,13 @@ func TestReadJSONAddresses(t *testing.T) {
 		s.w.Flush()
 		got, _ := os.ReadFile(p)
 		if string(got) != want {
-			t.Errorf("%s: записано %q, ожидалось %q", body, got, want)
+			t.Errorf("%s: wrote %q, want %q", body, got, want)
 		}
 	}
 	for _, bad := range []string{`{"addresses": "a"}`, `{"addresses": [1]}`, `"a"`, `[`, ``} {
 		s, _ := testSink(t)
 		if err := readJSONAddresses(strings.NewReader(bad), s); !errors.Is(err, errBadBody) {
-			t.Errorf("%q: ожидалась ошибка формата, получено %v", bad, err)
+			t.Errorf("%q: want a format error, got %v", bad, err)
 		}
 	}
 }
@@ -65,11 +65,11 @@ func TestReadJSONGroups(t *testing.T) {
 	s.w.Flush()
 	got, _ := os.ReadFile(p)
 	if string(got) != "a1\t0\na2\t0\nb1\t1\nc1\t3\n" {
-		t.Fatalf("записано %q", got)
+		t.Fatalf("wrote %q", got)
 	}
 	s.gw.Flush()
 	if want := "hash1\toffice\t2\n42\tв два ряда\t1\n\t\t0\nc\t\t1\n"; gbuf.String() != want || s.ngroups != 4 {
-		t.Fatalf("группы %q (%d), ожидалось %q", gbuf.String(), s.ngroups, want)
+		t.Fatalf("groups %q (%d), want %q", gbuf.String(), s.ngroups, want)
 	}
 
 	// Обрезанный по длине comment не кончается половиной буквы.
@@ -83,7 +83,7 @@ func TestReadJSONGroups(t *testing.T) {
 	}
 	s2.gw.Flush()
 	if c := strings.Split(gbuf2.String(), "\t")[1]; !utf8.ValidString(c) || len(c) != maxGroupComment-1 {
-		t.Errorf("comment %d байт, валиден: %v", len(c), utf8.ValidString(c))
+		t.Errorf("comment is %d bytes, valid UTF-8: %v", len(c), utf8.ValidString(c))
 	}
 
 	for bad, wantErr := range map[string]error{
@@ -101,7 +101,7 @@ func TestReadJSONGroups(t *testing.T) {
 	// Задание уже создано без групп (адреса пришли раньше) — группы после них не принимаем.
 	s3, _ := testSink(t)
 	if err := readJSONAddresses(strings.NewReader(`{"addresses": ["a"], "groups": []}`), s3); !errors.Is(err, errGroupsFirst) {
-		t.Errorf("ожидалась errGroupsFirst, получено %v", err)
+		t.Errorf("want errGroupsFirst, got %v", err)
 	}
 }
 
@@ -113,7 +113,7 @@ func TestReadJSONBodyError(t *testing.T) {
 	s.gw = bufio.NewWriter(io.Discard)
 	rd := &ioErrReader{r: io.MultiReader(strings.NewReader(`{"groups": [{"id": "a", "addresses": ["x1", "x`), iotest.ErrReader(timeout))}
 	if err := bodyErr(readJSONAddresses(rd, s), rd); err != timeout {
-		t.Fatalf("обрыв: %v", err)
+		t.Fatalf("interrupted body: %v", err)
 	}
 
 	// Тело больше предела — MaxBytesError, а не ошибка формата.
@@ -121,14 +121,14 @@ func TestReadJSONBodyError(t *testing.T) {
 	rd2 := &ioErrReader{r: http.MaxBytesReader(httptest.NewRecorder(), io.NopCloser(strings.NewReader(`{"addresses": ["`+strings.Repeat("a", 100)+`"]}`)), 20)}
 	var tooBig *http.MaxBytesError
 	if err := bodyErr(readJSONAddresses(rd2, s2), rd2); !errors.As(err, &tooBig) {
-		t.Fatalf("предел: %v", err)
+		t.Fatalf("size limit: %v", err)
 	}
 
 	// Тело дочитано без ошибок — ошибка формата остаётся ошибкой формата.
 	s3, _ := testSink(t)
 	rd3 := &ioErrReader{r: strings.NewReader(`{"addresses": "a"}`)}
 	if err := bodyErr(readJSONAddresses(rd3, s3), rd3); !errors.Is(err, errBadBody) {
-		t.Fatalf("формат: %v", err)
+		t.Fatalf("format: %v", err)
 	}
 }
 
@@ -140,7 +140,7 @@ func TestBatchName(t *testing.T) {
 		"a\x00b\nc.csv":    "abc.csv",
 	} {
 		if got := batchName(in); got != want {
-			t.Errorf("%q → %q, ожидалось %q", in, got, want)
+			t.Errorf("%q → %q, want %q", in, got, want)
 		}
 	}
 }

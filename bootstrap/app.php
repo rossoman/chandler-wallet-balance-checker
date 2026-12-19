@@ -18,6 +18,10 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->trustProxies(at: ['127.0.0.1', '::1']);
         // Вебхук Telegram проверяется своим секретом, CSRF у него нет.
         $middleware->validateCsrfTokens(except: ['telegram/webhook']);
+        // Interface language: ?lang=… → `lang` cookie → Accept-Language → APP_LOCALE.
+        // The cookie holds only a language code, so it is left unencrypted (readable before EncryptCookies too).
+        $middleware->encryptCookies(except: [\App\Http\Middleware\SetLocale::COOKIE]);
+        $middleware->web(append: [\App\Http\Middleware\SetLocale::class]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

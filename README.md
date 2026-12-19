@@ -38,10 +38,8 @@ from there: no node, no third-party API, no rate limits you did not set yourself
 | 👤 **Client cabinet** | invite links with a trial period, batch checks in the browser, "your wallets", CSV export |
 | 📣 **Telegram** | a bot reports finished checks and sends the found addresses as a file |
 | 🛠️ **Admin panel** | Filament: keys, clients, check jobs, lookup log, totals |
+| 🌍 **English & Russian** | site, client dashboard, docs, admin panel and bot messages; the language follows the browser, a switcher or `APP_LOCALE` |
 | 🔄 **Zero-downtime updates** | build a new index from a fresh dump — the running server swaps it in |
-
-> [!NOTE]
-> The web interface, admin panel and bot messages are currently in Russian. The API is language-neutral.
 
 ## 🧱 How it works
 
@@ -74,6 +72,7 @@ composer install
 cp .env.example .env && php artisan key:generate
 # in .env: DB_CONNECTION=mysql and DB_*, ADMIN_EMAIL / ADMIN_PASSWORD,
 #          CHECKER_GO_BIN=/absolute/path/to/go/bin/checker
+#          optional: APP_LOCALE=en|ru (default language), CHECKER_DISPLAY_TZ=UTC (time zone shown to people)
 php artisan migrate
 php artisan db:seed                      # creates the admin user
 

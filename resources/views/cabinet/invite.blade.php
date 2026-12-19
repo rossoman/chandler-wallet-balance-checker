@@ -1,27 +1,29 @@
 @extends('layouts.site')
 
-@section('title', 'Приглашение в Wallet Checker')
-@section('og_title', 'Приглашение в Wallet Checker')
-@section('og_description', 'Личный кабинет: пакетная проверка балансов Bitcoin и Ethereum, безлимитный API.'.($key->trial_days && ! $key->activated_at ? ' '.$key->trial_days.' дней бесплатно.' : ''))
+@php($trial = $key->trial_days && ! $key->activated_at ? (int) $key->trial_days : null)
+
+@section('title', __('Your Wallet Checker invitation'))
+@section('og_title', __('Your Wallet Checker invitation'))
+@section('og_description', __('Your dashboard: batch balance checks for Bitcoin and Ethereum, plus an unlimited API.').($trial ? ' '.trans_choice(':count day free.|:count days free.', $trial) : ''))
 @section('head')
     <meta name="robots" content="noindex, nofollow">
 @endsection
 
 @section('content')
-    <h1>Приглашение в Wallet Checker</h1>
+    <h1>{{ __('Your Wallet Checker invitation') }}</h1>
     <p class="lead">
-        @if ($key->trial_days && ! $key->activated_at)
-            Пробный доступ на {{ $key->trial_days }} дней начнётся с первого входа.
+        @if ($trial)
+            {{ trans_choice('Your :count-day trial starts the first time you sign in.', $trial) }}
         @else
-            Вход в ваш личный кабинет.
+            {{ __('Sign in to your dashboard.') }}
         @endif
     </p>
 
     <form id="enter" method="post" action="{{ route('invite.enter', $token) }}">
         @csrf
-        <button type="submit">Открыть кабинет</button>
+        <button type="submit">{{ __('Open dashboard') }}</button>
     </form>
-    <p class="muted" style="font-size:14px;margin-top:14px">Сохраните эту ссылку — по ней вы входите в кабинет.</p>
+    <p class="muted" style="font-size:14px;margin-top:14px">{{ __('Save this link — it’s how you sign in to your dashboard.') }}</p>
 
     {{-- Человек попадает в кабинет сразу; роботы превью скрипты не выполняют и пробный период не запускают. --}}
     <script>document.getElementById('enter').submit();</script>

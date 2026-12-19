@@ -77,7 +77,7 @@ class CabinetTest extends TestCase
         // Так ссылку открывает робот превью (Telegram, WhatsApp…): GET без JS.
         $this->get("/invite/{$token}")->assertOk()
             ->assertSee('property="og:title" content="Приглашение в Wallet Checker"', false)
-            ->assertSee('og-invite.png', false)
+            ->assertSee('og-invite', false) // og-invite.png или og-invite-ru.png, если есть картинка на русском
             ->assertSee('30 дней бесплатно', false)
             ->assertSee('noindex', false);
 

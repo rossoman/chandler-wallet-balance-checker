@@ -15,7 +15,7 @@ class EnsureClient
         if (! $key || $key->invite_hash === null) {
             $request->session()->forget('client_key_id');
 
-            return redirect()->route('home')->with('cabinet_error', 'Откройте кабинет по своей ссылке-приглашению.');
+            return redirect()->route('home')->with('cabinet_error', __('Open the dashboard using your invitation link.'));
         }
         $request->attributes->set('client', $key);
 

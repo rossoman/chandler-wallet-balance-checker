@@ -54,7 +54,7 @@ func (t *ethTable) home(a *[20]byte) uint64 {
 // put вставляет или перезаписывает баланс; dup=true — адрес уже был (повтор).
 func (t *ethTable) put(a *[20]byte, w ethaddr.Wei) (dup bool, err error) {
 	if w.Hi>>maxWeiHiBits != 0 {
-		return false, fmt.Errorf("баланс %s wei не помещается в 95 бит", w.String())
+		return false, fmt.Errorf("balance %s wei does not fit in 95 bits", w.String())
 	}
 	if float64(t.n+1) > float64(t.cap)*ethLoad {
 		t.grow()

@@ -1,27 +1,43 @@
+@php
+    $locale = app()->getLocale();
+    $locales = (array) config('checker.locales');
+    // Language switcher: the same page with ?lang=xx (a page rendered by a form POST links to its GET counterpart).
+    $isGet = request()->isMethod('GET');
+    $langBase = $isGet ? url()->current() : (request()->is('cabinet*') ? route('cabinet') : route('home'));
+    $langQuery = $isGet ? \Illuminate\Support\Arr::except(request()->query(), 'lang') : [];
+    $langUrl = fn (string $code) => $langBase.'?'.http_build_query($langQuery + ['lang' => $code]);
+    // Preview image in the visitor's language when there is one: og-invite-ru.png; og-invite.png is the English default.
+    $ogImage = asset($locale !== 'en' && file_exists(public_path("og-invite-{$locale}.png")) ? "og-invite-{$locale}.png" : 'og-invite.png');
+@endphp
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="{{ $locale }}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="referrer" content="no-referrer">
-    <title>@yield('title', 'Проверка кошелька')</title>
-    @php($ogTitle = trim($__env->yieldContent('og_title', 'Wallet Checker — проверка Bitcoin и Ethereum кошельков')))
-    @php($ogDesc = trim($__env->yieldContent('og_description', 'Валидность адреса и баланс по базе из 270 млн адресов Bitcoin и Ethereum. Пакетная проверка и API.')))
+    <title>@yield('title', __('Check a Bitcoin or Ethereum wallet'))</title>
+    @php($ogTitle = trim($__env->yieldContent('og_title', __('Wallet Checker — check Bitcoin and Ethereum wallets'))))
+    @php($ogDesc = trim($__env->yieldContent('og_description', __('Validate any address and look up its balance in a database of 270 million Bitcoin and Ethereum addresses. Batch checks and an API included.'))))
     <meta name="description" content="{{ $ogDesc }}">
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="Wallet Checker">
-    <meta property="og:locale" content="ru_RU">
+    <meta property="og:locale" content="{{ $locale === 'ru' ? 'ru_RU' : 'en_US' }}">
     <meta property="og:title" content="{{ $ogTitle }}">
     <meta property="og:description" content="{{ $ogDesc }}">
     <meta property="og:url" content="{{ trim($__env->yieldContent('og_url', url()->current())) }}">
-    <meta property="og:image" content="{{ asset('og-invite.png') }}">
+    <meta property="og:image" content="{{ $ogImage }}">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
-    <meta property="og:image:alt" content="Wallet Checker — приглашение в кабинет">
+    <meta property="og:image:alt" content="{{ __('Wallet Checker — invitation to your dashboard') }}">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="{{ $ogTitle }}">
     <meta name="twitter:description" content="{{ $ogDesc }}">
-    <meta name="twitter:image" content="{{ asset('og-invite.png') }}">
+    <meta name="twitter:image" content="{{ $ogImage }}">
+    @if (request()->routeIs('home', 'docs') && $langQuery === [])
+        @foreach ($locales as $code => $name)
+            <link rel="alternate" hreflang="{{ $code }}" href="{{ $langUrl($code) }}">
+        @endforeach
+    @endif
     @yield('head')
     <style>
         :root {
@@ -84,12 +100,26 @@
         .secret { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; user-select: all; word-break: break-all;
                   background: var(--bg); border: 1px dashed var(--border); border-radius: 8px; padding: 10px 12px; margin-top: 8px; }
         h2 { font-size: 18px; margin: 0 0 4px; }
+        .langs { margin-top: 40px; font-size: 13px; color: var(--muted); display: flex; gap: 6px 14px; flex-wrap: wrap; }
+        .langs a { color: inherit; }
+        .langs b { color: var(--text); font-weight: 600; }
         @media (max-width: 480px) { form.inline { flex-direction: column; } button { padding: 14px; } }
     </style>
 </head>
 <body>
 <main class="@yield('main_class')">
     @yield('content')
+    @if (count($locales) > 1)
+        <nav class="langs" aria-label="{{ __('Language') }}">
+            @foreach ($locales as $code => $name)
+                @if ($code === $locale)
+                    <b lang="{{ $code }}">{{ $name }}</b>
+                @else
+                    <a href="{{ $langUrl($code) }}" lang="{{ $code }}" hreflang="{{ $code }}" rel="nofollow">{{ $name }}</a>
+                @endif
+            @endforeach
+        </nav>
+    @endif
 </main>
 </body>
 </html>

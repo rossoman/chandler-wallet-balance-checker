@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\ApiKey;
 use App\Models\CheckedWallet;
 use App\Services\GoApi;
+use App\Support\Num;
 use Illuminate\Http\Request;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -26,9 +27,9 @@ class CabinetController extends Controller
         $addresses = self::parseAddresses($input);
 
         $error = match (true) {
-            $addresses === [] => 'Вставьте хотя бы один адрес.',
-            count($addresses) > self::MAX_ADDRESSES => 'За один раз — не больше '.number_format(self::MAX_ADDRESSES, 0, '.', ' ').' адресов.',
-            ! $client->isUsable() => 'Доступ закончился: пробный период истёк или ключ отключён.',
+            $addresses === [] => __('Paste at least one address.'),
+            count($addresses) > self::MAX_ADDRESSES => __('No more than :max addresses at a time.', ['max' => Num::format(self::MAX_ADDRESSES)]),
+            ! $client->isUsable() => __('Your access has ended: the trial expired or the key was disabled.'),
             default => null,
         };
 
@@ -70,18 +71,10 @@ class CabinetController extends Controller
         return redirect()->route('home');
     }
 
-    /** 1 день, 2 дня, 5 дней — без зависимости от локали приложения. */
-    public static function days(int $n): string
+    /** "1 day", "5 days" / «1 день», «2 дня», «5 дней» — in the current (or given) language. */
+    public static function days(int $n, ?string $locale = null): string
     {
-        $m10 = $n % 10;
-        $m100 = $n % 100;
-        $word = match (true) {
-            $m10 === 1 && $m100 !== 11 => 'день',
-            $m10 >= 2 && $m10 <= 4 && ($m100 < 12 || $m100 > 14) => 'дня',
-            default => 'дней',
-        };
-
-        return $n.' '.$word;
+        return trans_choice(':count day|:count days', $n, [], $locale);
     }
 
     /** Адреса через перевод строки, пробел, запятую или «;». Повторы убираем, порядок сохраняем. */

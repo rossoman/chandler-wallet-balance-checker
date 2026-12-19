@@ -18,10 +18,10 @@ class CheckedTotals extends StatsOverviewWidget
         $t = CheckedWallet::totals();
 
         return [
-            Stat::make('Проверено BTC-кошельков', number_format($t['bitcoin']['addresses'], 0, '.', ' '))
-                ->description('на них '.number_format((float) Btc::fromSatoshi((int) $t['bitcoin']['total']), 8, '.', ' ').' BTC'),
-            Stat::make('Проверено ETH-кошельков', number_format($t['ethereum']['addresses'], 0, '.', ' '))
-                ->description('на них '.Eth::fromWei($t['ethereum']['total']).' ETH'),
+            Stat::make(__('admin.checked_wallets.btc_checked'), number_format($t['bitcoin']['addresses'], 0, '.', ' '))
+                ->description(__('admin.checked_wallets.holding', ['amount' => number_format((float) Btc::fromSatoshi((int) $t['bitcoin']['total']), 8, '.', ' ').' BTC'])),
+            Stat::make(__('admin.checked_wallets.eth_checked'), number_format($t['ethereum']['addresses'], 0, '.', ' '))
+                ->description(__('admin.checked_wallets.holding', ['amount' => Eth::fromWei($t['ethereum']['total']).' ETH'])),
         ];
     }
 }

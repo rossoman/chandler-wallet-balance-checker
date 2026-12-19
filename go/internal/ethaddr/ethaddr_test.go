@@ -33,7 +33,7 @@ func TestParse(t *testing.T) {
 		"34xp4vRoCGJym3xR7yCVPFHoCNxv4Twseo", "", "0x",
 	} {
 		if _, _, ok := Parse(in); ok {
-			t.Errorf("%q должен быть невалиден", in)
+			t.Errorf("%q must be invalid", in)
 		}
 	}
 }
@@ -55,7 +55,7 @@ func TestWeiRoundTripAndFormat(t *testing.T) {
 	}
 	for _, bad := range []string{"", "-1", "1.5", "12a", "340282366920938463463374607431768211456"} {
 		if _, ok := ParseWei(bad); ok {
-			t.Errorf("%q должен отклоняться", bad)
+			t.Errorf("%q must be rejected", bad)
 		}
 	}
 	// Сверка со math/big на случайных числах.

@@ -25,11 +25,16 @@ class TelegramController extends Controller
             $bot = null;
         }
         if (! $bot) {
-            return redirect()->route('cabinet')->with('telegram_error', 'Telegram-бот сейчас недоступен, попробуйте позже.');
+            return redirect()->route('cabinet')->with('telegram_error', __('The Telegram bot is unavailable right now. Try again later.'));
         }
 
         $code = Str::random(32);
-        Cache::put(TelegramWebhookController::linkCacheKey($code), $client->id, now()->addMinutes(TelegramWebhookController::LINK_TTL_MINUTES));
+        // Вместе с клиентом запоминаем язык кабинета: на нём бот будет писать в этот чат.
+        Cache::put(
+            TelegramWebhookController::linkCacheKey($code),
+            ['key_id' => $client->id, 'locale' => app()->getLocale()],
+            now()->addMinutes(TelegramWebhookController::LINK_TTL_MINUTES),
+        );
 
         // startgroup — Telegram предложит выбрать группу и добавит туда бота с этим же кодом.
         $param = $request->boolean('group') ? 'startgroup' : 'start';

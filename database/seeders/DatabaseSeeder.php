@@ -16,12 +16,12 @@ class DatabaseSeeder extends Seeder
         $password = env('ADMIN_PASSWORD');
 
         if (! $email || ! $password) {
-            $this->command->warn('ADMIN_EMAIL / ADMIN_PASSWORD не заданы в .env — админ не создан.');
+            $this->command->warn(__('ADMIN_EMAIL / ADMIN_PASSWORD are not set in .env — no admin was created.'));
 
             return;
         }
 
         User::updateOrCreate(['email' => $email], ['name' => 'Admin', 'password' => $password]);
-        $this->command->info("Админ {$email} готов.");
+        $this->command->info(__('Admin :email is ready.', ['email' => $email]));
     }
 }

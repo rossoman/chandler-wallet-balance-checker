@@ -54,11 +54,11 @@ func TestCheckChunkKeepsOnlyFunded(t *testing.T) {
 		"bc1ql49ydapnjafl5t2cp9zqpjwe6pdgmxy98859v2,bitcoin,",
 	} {
 		if !strings.Contains(out, want) {
-			t.Errorf("нет строки %q в\n%s", want, out)
+			t.Errorf("missing line %q in\n%s", want, out)
 		}
 	}
 	if strings.Contains(out, "1A1zP1") || strings.Contains(out, "garbage") {
-		t.Error("в результат попали адреса без баланса")
+		t.Error("addresses without a balance ended up in the result")
 	}
 	if len(p.checked) != 3 || *p.checked[0].keyID != 7 {
 		t.Fatalf("checked=%d", len(p.checked))
@@ -89,10 +89,10 @@ func TestTailReaderFollowsGrowingFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	if string(all) != "part1\npart2\n" || tr.read.Load() != 12 {
-		t.Fatalf("прочитано %q (%d)", all, tr.read.Load())
+		t.Fatalf("read %q (%d)", all, tr.read.Load())
 	}
 	if time.Since(start) < 500*time.Millisecond {
-		t.Fatal("читатель не дождался окончания загрузки")
+		t.Fatal("the reader did not wait for the upload to finish")
 	}
 }
 
@@ -110,11 +110,11 @@ func TestCheckChunkGroups(t *testing.T) {
 	g0, g1 := p.groups[0], p.groups[1]
 	if len(p.groups) != 2 || g0.found != 2 || g0.sat != 24859759262947 || g0.wei.String() != "1996008388804809924901602" ||
 		g1.found != 1 || g1.sat != 14084998554169 {
-		t.Fatalf("итоги групп: %+v %+v (%d)", g0, g1, len(p.groups))
+		t.Fatalf("group totals: %+v %+v (%d)", g0, g1, len(p.groups))
 	}
 	if len(p.grows) != 4 || p.grows[0].group != 0 || p.grows[1].group != 0 || p.grows[2].group != 1 || p.grows[3].group != -1 ||
 		p.grows[2].rec != [5]string{"bc1ql49ydapnjafl5t2cp9zqpjwe6pdgmxy98859v2", "bitcoin", "14084998554169", "140849.98554169", "2026-11-03T20:58:29+00:00"} {
-		t.Fatalf("строки: %+v", p.grows)
+		t.Fatalf("rows: %+v", p.grows)
 	}
 }
 
@@ -137,7 +137,7 @@ func TestGroupReader(t *testing.T) {
 		{9, jobGroup{}}, // за концом файла
 	} {
 		if got := g.get(c.idx); got != c.want {
-			t.Errorf("get(%d) = %+v, ожидалось %+v", c.idx, got, c.want)
+			t.Errorf("get(%d) = %+v, want %+v", c.idx, got, c.want)
 		}
 	}
 }

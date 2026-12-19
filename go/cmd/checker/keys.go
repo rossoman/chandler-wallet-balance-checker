@@ -73,7 +73,7 @@ func (ks *keyStore) refreshLoop(db *sql.DB) {
 		time.Sleep(keyRefresh)
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		if err := ks.load(ctx, db); err != nil {
-			log.Printf("ключи: не удалось обновить: %v (работаем с прежним списком)", err)
+			log.Printf("keys: refresh failed: %v (keeping the previous list)", err)
 		}
 		cancel()
 	}
@@ -246,7 +246,7 @@ func (u *usageStore) flush(db *sql.DB) {
 
 	if _, err := db.Exec(q.String(), args...); err != nil {
 		if !strings.Contains(err.Error(), "foreign key") {
-			log.Printf("расход: не записан, повторю: %v", err)
+			log.Printf("usage: write failed, will retry: %v", err)
 			u.giveBack(ds)
 			return
 		}
